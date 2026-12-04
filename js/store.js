@@ -109,7 +109,7 @@
       description: 'Sweet strawberry jam.',
       image: 'images/menu/coco-strawberry.jpg', available: true, optionPreset: 'drink', sort: 3 },
     { id: 'p-hk-noodles', name: 'HK-Style Fried Noodles with Siomai', category: 'Fried Noodles', price: 60,
-      description: 'Hong Kong-style fried noodles topped with steamed siomai. With or without sauce.',
+      description: 'Hong Kong-style fried noodles topped with fried siomai. With or without sauce.',
       image: 'images/menu/hk-noodles-siomai.jpg', available: true, optionPreset: 'noodles', sort: 4 }
   ];
 
@@ -248,6 +248,13 @@
 
   function ensureSeeded() {
     if (!read(KEYS.products, null)) write(KEYS.products, clone(DEFAULT_PRODUCTS));
+    // Menu wording update: the noodles now come with fried siomai.
+    var saved = read(KEYS.products, []);
+    var changed = false;
+    saved.forEach(function (p) {
+      if (p.description && p.description.indexOf('steamed siomai') >= 0) { p.description = p.description.replace('steamed siomai', 'fried siomai'); changed = true; }
+    });
+    if (changed) write(KEYS.products, saved);
     if (!read(KEYS.categories, null)) write(KEYS.categories, DEFAULT_CATEGORIES.slice());
     if (!read(KEYS.demoSeeded, false)) {
       var real = read(KEYS.orders, []).filter(function (o) { return o.source !== 'demo'; });

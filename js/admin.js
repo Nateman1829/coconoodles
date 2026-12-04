@@ -58,7 +58,6 @@
   };
   var S = {
     orders: [], expenses: [], products: [], categories: [],
-    includeDemo: readPref('cm.admin.includeDemo', true),
     view: 'dashboard',
     of: { status: 'all', q: '', date: 'all', pay: 'all', limit: 25 },
     pf: { cat: 'all', q: '' },
@@ -70,8 +69,8 @@
 
   function load() {
     return CM.api.syncDraft().then(function (st) { S.menuLive = st.live; return CM.api.menuChanges(); }).then(function (ch) { S.menuChanges = ch; }).then(function () { return Promise.all([
-      CM.api.listOrders({ includeDemo: S.includeDemo }),
-      CM.api.listExpenses({ includeDemo: S.includeDemo }),
+      CM.api.listOrders(),
+      CM.api.listExpenses(),
       CM.api.listProducts(),
       CM.api.listCategories()
     ]).then(function (r) {
@@ -79,13 +78,10 @@
       var pending = S.orders.filter(function (o) { return o.status === 'pending'; }).length;
       var badge = $('#pending-badge');
       badge.hidden = !pending; badge.textContent = pending;
-      $('#data-badge').textContent = S.includeDemo ? 'Demo + website data' : 'Website data only';
-      $('#demo-banner').hidden = !S.includeDemo;
     }); });
   }
 
   // ---------------- Small UI helpers ----------------
-  function demoTag(x) { return x.source === 'demo' ? ' <span class="demo-tag">DEMO</span>' : ''; }
   function pill(o) { return '<span class="pill st-' + o.status + '">' + esc(CM.statusLabel(o.status, o.fulfillment && o.fulfillment.type)) + '</span>'; }
   function itemsSummary(o) { return o.items.map(function (i) { return i.qty + '× ' + i.name.replace('Coco Mogu ', '').replace('HK-Style Fried Noodles with Siomai', 'HK Noodles'); }).join(', '); }
   function kpi(label, value, note, cls, href, dot) {
@@ -118,7 +114,7 @@
       var iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
       var max = 0;
       series.forEach(function (s) { s.values.forEach(function (v) { if (v > max) max = v; }); });
-      max = niceMax(max || 1);
+      max = niceMax(max || (opts.money ? 1000 : 4));
       var n = labels.length, g = series.length;
       var band = iw / Math.max(n, 1);
       var bw = Math.max(2, Math.min(28, band * 0.7 / g));
@@ -258,7 +254,7 @@
     if (!list.length) return '<p class="empty">No orders match.</p>';
     return '<div class="table-wrap"><table><thead><tr><th>Order ID</th><th>Date &amp; time</th><th>Customer</th><th>Items</th><th class="num">Qty</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
       list.map(function (o) {
-        return '<tr class="clickable" data-order="' + esc(o.id) + '" tabindex="0"><td class="nowrap"><b>' + esc(o.id) + '</b>' + demoTag(o) + '</td>' +
+        return '<tr class="clickable" data-order="' + esc(o.id) + '" tabindex="0"><td class="nowrap"><b>' + esc(o.id) + '</b></td>' +
           '<td class="nowrap">' + fmt.dateTime(o.createdAt) + '</td>' +
           '<td>' + esc(o.customer.name) + '<span class="sub">' + esc(o.customer.phone) + '</span></td>' +
           '<td>' + esc(itemsSummary(o)) + '<span class="sub">' + (o.fulfillment.type === 'delivery' ? 'Delivery' : 'Pickup') + '</span></td>' +
@@ -312,7 +308,7 @@
     var next = CM.nextStatus[o.status];
     var nextLabel = next === 'ready' ? (o.fulfillment.type === 'delivery' ? 'Mark out for delivery' : 'Mark ready for pickup') : NEXT_LABEL[next];
     var done = o.status === 'completed' || o.status === 'cancelled';
-    $('#drawer-title').innerHTML = esc(o.id) + demoTag(o);
+    $('#drawer-title').textContent = o.id;
     $('#drawer-body').innerHTML =
       '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + pill(o) + '<span class="sub" style="color:var(--muted)">Placed ' + fmt.dateTime(o.createdAt) + '</span></div>' +
       '<div class="d-actions no-print">' +
@@ -643,8 +639,8 @@
     var series = [{ name: 'Revenue', color: '#2F6B3A', values: wRev }, { name: 'Expenses', color: '#B5602B', values: wExp }];
 
     var expList = S.expenses.filter(function (e) { return A.expCat === 'all' || e.category === A.expCat; });
-    var tx = f.completed.map(function (o) { return { date: o.createdAt, type: 'Sale', desc: o.id + ' · ' + o.customer.name, amount: o.total, demo: o.source === 'demo' }; })
-      .concat(f.expenses.map(function (e) { return { date: e.date + 'T12:00:00', type: 'Expense', desc: e.name + ' · ' + e.category, amount: -e.amount, demo: e.source === 'demo' }; }))
+    var tx = f.completed.map(function (o) { return { date: o.createdAt, type: 'Sale', desc: o.id + ' · ' + o.customer.name, amount: o.total }; })
+      .concat(f.expenses.map(function (e) { return { date: e.date + 'T12:00:00', type: 'Expense', desc: e.name + ' · ' + e.category, amount: -e.amount }; }))
       .sort(function (a, b) { return a.date < b.date ? 1 : -1; });
 
     var rangeLabel = { month: 'This month', '30': 'Last 30 days', all: 'All time' }[A.range];
@@ -667,7 +663,7 @@
       '<div class="panel"><div class="panel-head"><div><h2>Transaction history</h2><p>' + rangeLabel + ' · sales in, expenses out</p></div></div>' +
       (tx.length ? '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th class="num">Amount</th></tr></thead><tbody>' +
         tx.slice(0, A.txLimit).map(function (t) {
-          return '<tr><td class="nowrap">' + fmt.dateTime(t.date) + '</td><td>' + t.type + (t.demo ? ' <span class="demo-tag">DEMO</span>' : '') + '</td><td>' + esc(t.desc) + '</td><td class="num ' + (t.amount < 0 ? 'minus' : 'plus') + '"><b>' + (t.amount < 0 ? '− ' : '+ ') + peso(Math.abs(t.amount)) + '</b></td></tr>';
+          return '<tr><td class="nowrap">' + fmt.dateTime(t.date) + '</td><td>' + t.type + '</td><td>' + esc(t.desc) + '</td><td class="num ' + (t.amount < 0 ? 'minus' : 'plus') + '"><b>' + (t.amount < 0 ? '− ' : '+ ') + peso(Math.abs(t.amount)) + '</b></td></tr>';
         }).join('') + '</tbody></table></div>' + (tx.length > A.txLimit ? '<div class="more"><button type="button" class="btn btn-outline btn-small" id="tx-more">Show more (' + (tx.length - A.txLimit) + ' left)</button></div>' : '')
         : '<p class="empty">No transactions in this period.</p>') + '</div>';
     $('#view').innerHTML = html;
@@ -709,7 +705,7 @@
     if (!list.length) return '<p class="empty">No expenses recorded.</p>';
     return '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Notes</th><th class="num">Amount</th><th></th></tr></thead><tbody>' +
       list.map(function (e) {
-        return '<tr><td class="nowrap">' + fmt.date(e.date + 'T12:00:00') + '</td><td><b>' + esc(e.name) + '</b>' + demoTag(e) + '</td><td>' + esc(e.category) + '</td><td>' + esc(e.notes || '') + '</td>' +
+        return '<tr><td class="nowrap">' + fmt.date(e.date + 'T12:00:00') + '</td><td><b>' + esc(e.name) + '</b>' + '</td><td>' + esc(e.category) + '</td><td>' + esc(e.notes || '') + '</td>' +
           '<td class="num minus"><b>' + peso(e.amount) + '</b></td><td class="num"><button type="button" class="link-btn" data-exp-del="' + esc(e.id) + '">Delete</button></td></tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -736,7 +732,7 @@
       '<label class="field"><span>To</span><input type="date" id="rep-to" value="' + (R.preset === 'all' ? '' : ymd(shownTo)) + '"></label>' +
       '<span style="margin-left:auto;display:flex;gap:8px"><button type="button" class="btn btn-outline btn-small" id="rep-csv">Download CSV</button><button type="button" class="btn btn-outline btn-small" id="rep-print">Print / Save PDF</button></span></div>' +
       '<div class="seg" id="rep-type" style="margin-top:12px">' + REPORTS.map(function (r) { return '<button type="button" data-t="' + r[0] + '" class="' + (R.type === r[0] ? 'on' : '') + '">' + r[1] + '</button>'; }).join('') + '</div></div>' +
-      '<div class="panel"><div class="panel-head"><div><h2>' + esc(REPORTS.filter(function (r) { return r[0] === R.type; })[0][1]) + ' report</h2><p>' + esc(label) + (S.includeDemo ? ' · includes demo data' : ' · website data only') + '</p></div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>' + esc(REPORTS.filter(function (r) { return r[0] === R.type; })[0][1]) + ' report</h2><p>' + esc(label) + '</p></div></div>' +
       (out.kpis ? '<div class="kpis" style="margin-bottom:16px">' + out.kpis + '</div>' : '') +
       (out.chart ? '<div class="chart" id="rep-chart" style="margin-bottom:12px"></div>' + (out.chart.series.length > 1 ? legend(out.chart.series) : '') : '') +
       (out.extra || '') + (out.table && !out.hideTable ? tableHtml(out.table) : '') + '</div>';
@@ -792,7 +788,7 @@
           kpi('Pickup / Delivery', pickup + ' / ' + (f.orders.length - pickup), pct(pickup, f.orders.length) + ' pickup', '') + kpi('GCash / Cash', gcash + ' / ' + (f.orders.length - gcash), pct(gcash, f.orders.length) + ' GCash', ''),
         extra: '<div style="margin-bottom:18px">' + hbars(byStatus) + '</div>',
         table: { columns: ['Order ID', 'Date', 'Customer', 'Contact', 'Items', 'Qty', 'Total', 'Payment', 'Status'], num: [0, 0, 0, 0, 0, 1, 1, 0, 0],
-          rows: f.orders.map(function (o) { return [o.id + (o.source === 'demo' ? ' (demo)' : ''), fmt.dateTime(o.createdAt), o.customer.name, o.customer.phone, itemsSummary(o), o.itemCount, peso(o.total), CM.paymentLabel(o.payment.method), CM.statusLabel(o.status, o.fulfillment.type)]; }) }
+          rows: f.orders.map(function (o) { return [o.id, fmt.dateTime(o.createdAt), o.customer.name, o.customer.phone, itemsSummary(o), o.itemCount, peso(o.total), CM.paymentLabel(o.payment.method), CM.statusLabel(o.status, o.fulfillment.type)]; }) }
       };
     }
     if (type === 'products') {
@@ -836,7 +832,7 @@
         kpis: kpi('Total expenses', peso(f.expTotal), f.expenses.length + ' recorded', 'feature') + kpi('Largest category', (function () { var k = Object.keys(f.byCat).sort(function (a, b) { return f.byCat[b] - f.byCat[a]; })[0]; return k ? esc(k) : '—'; })(), '', ''),
         extra: '<div style="margin-bottom:18px">' + hbars(Object.keys(f.byCat).sort(function (a, b) { return f.byCat[b] - f.byCat[a]; }).map(function (c) { return { label: c, value: f.byCat[c], color: '#B5602B', extra: pct(f.byCat[c], f.expTotal) }; }), true) + '</div>',
         table: { columns: ['Date', 'Expense', 'Category', 'Notes', 'Amount'], num: [0, 0, 0, 0, 1],
-          rows: f.expenses.map(function (e) { return [fmt.date(e.date + 'T12:00:00'), e.name + (e.source === 'demo' ? ' (demo)' : ''), e.category, e.notes || '', peso(e.amount)]; }), foot: ['Total', '', '', '', peso(f.expTotal)] }
+          rows: f.expenses.map(function (e) { return [fmt.date(e.date + 'T12:00:00'), e.name, e.category, e.notes || '', peso(e.amount)]; }), foot: ['Total', '', '', '', peso(f.expTotal)] }
       };
     }
     // profit and loss
@@ -900,7 +896,6 @@
     $('#login-screen').hidden = true;
     $('#app').hidden = false;
     $('#admin-chip').textContent = (session() || {}).user || 'admin';
-    $('#include-demo').checked = S.includeDemo;
     load().then(route);
   }
   function showLogin() {
@@ -923,11 +918,6 @@
     }
   });
   $('#logout').addEventListener('click', function () { setSession(null); location.hash = ''; showLogin(); });
-  $('#include-demo').addEventListener('change', function () {
-    S.includeDemo = this.checked; writePref('cm.admin.includeDemo', S.includeDemo);
-    load().then(renderView);
-    toast(S.includeDemo ? 'Showing demo data' : 'Showing website data only');
-  });
   window.addEventListener('hashchange', function () { if (!$('#app').hidden) route(); });
   // New website orders placed in another tab of this browser appear live
   window.addEventListener('storage', function (e) {

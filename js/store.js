@@ -11,7 +11,7 @@
 
    Product  { id, name, category, price, description, image,
               available, optionPreset: 'drink' | 'noodles' | 'none', sort }
-   Order    { id, source: 'website' | 'demo', createdAt (ISO),
+   Order    { id, source: 'website', createdAt (ISO),
               customer: { name, phone },
               fulfillment: { type: 'pickup' | 'delivery', address },
               notes, items: [OrderItem], itemCount, subtotal, total,
@@ -21,7 +21,7 @@
               history: [{ status, at }] }
    OrderItem { productId, name, image, price, qty, options: {group: value},
                optionsText, lineTotal }
-   Expense  { id, source: 'admin' | 'demo', name, category, amount,
+   Expense  { id, source: 'admin', name, category, amount,
               date (YYYY-MM-DD), notes }
    ===================================================================== */
 
@@ -45,7 +45,7 @@
     orders: 'cm.v1.orders',
     expenses: 'cm.v1.expenses',
     cart: 'cm.v1.cart',
-    demoSeeded: 'cm.v1.demoSeeded',
+    demoCleared: 'cm.v1.demoCleared',
     menuDirty: 'cm.v1.menuDirty',
     githubToken: 'cm.v1.githubToken'
   };
@@ -146,109 +146,8 @@
     return m ? m.label : id;
   }
 
-  // ---------- Demo data (clearly marked source: 'demo') ----------
-  function rng(seed) {
-    return function () {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-
-  function buildDemoOrders(products) {
-    var r = rng(172);
-    var pick = function (arr) { return arr[Math.floor(r() * arr.length)]; };
-    var first = ['Angel', 'Bea', 'Carlo', 'Dana', 'Enzo', 'Faye', 'Gio', 'Hannah', 'Ivan', 'Jasmine', 'Kyle', 'Lea', 'Miko', 'Nina', 'Paolo', 'Rica', 'Sam', 'Tin', 'Vince', 'Yna'];
-    var last = ['Santos', 'Reyes', 'Cruz', 'Bautista', 'Garcia', 'Mendoza', 'Villanueva', 'Ramos', 'Torres', 'Flores'];
-    var places = ['Bagong Silang', 'Camarin', 'Deparo', 'Bagumbong', 'Franville', 'Tala', 'Llano'];
-    var orders = [];
-    var now = new Date();
-    var seq = 1;
-    for (var dayAgo = 44; dayAgo >= 0; dayAgo--) {
-      var perDay = 6 + Math.floor(r() * 5);
-      for (var k = 0; k < perDay; k++) {
-        var d = new Date(now);
-        d.setDate(d.getDate() - dayAgo);
-        d.setHours(10 + Math.floor(r() * 8), Math.floor(r() * 60), 0, 0);
-        if (dayAgo === 0 && d > now) d = new Date(now.getTime() - (k + 1) * 23 * 60000);
-        var items = [];
-        var lines = 1 + Math.floor(r() * 3);
-        for (var l = 0; l < lines; l++) {
-          var p = pick(products);
-          var opts = {};
-          var preset = OPTION_PRESETS[p.optionPreset] || OPTION_PRESETS.none;
-          preset.groups.forEach(function (g) {
-            if (g.type === 'multi') opts[g.id] = r() < 0.3 ? [] : [pick(g.choices)].concat(r() < 0.3 ? [pick(g.choices)] : []).filter(function (v, i, a) { return a.indexOf(v) === i; });
-            else opts[g.id] = r() < 0.7 ? g.default : pick(g.choices);
-          });
-          var qty = 1 + Math.floor(r() * (r() < 0.8 ? 2 : 4));
-          items.push({ productId: p.id, name: p.name, image: p.image, price: p.price, qty: qty, options: opts,
-            optionsText: optionsText(opts, p.optionPreset), lineTotal: p.price * qty });
-        }
-        var subtotal = items.reduce(function (s, i) { return s + i.lineTotal; }, 0);
-        var delivery = r() < 0.45;
-        var status;
-        if (dayAgo >= 2) status = r() < 0.08 ? 'cancelled' : 'completed';
-        else if (dayAgo === 1) status = pick(['completed', 'completed', 'completed', 'cancelled', 'ready']);
-        else status = k < 3 ? 'pending' : pick(['confirmed', 'preparing', 'ready', 'completed', 'completed']);
-        var flow = ['pending', 'confirmed', 'preparing', 'ready', 'completed'];
-        var history = [];
-        var t = new Date(d);
-        if (status === 'cancelled') {
-          history = [{ status: 'pending', at: t.toISOString() }, { status: 'cancelled', at: new Date(t.getTime() + 9 * 60000).toISOString() }];
-        } else {
-          for (var s = 0; s <= flow.indexOf(status); s++) {
-            history.push({ status: flow[s], at: new Date(t.getTime() + s * 11 * 60000).toISOString() });
-          }
-        }
-        var payment = r() < 0.55 ? 'gcash' : 'cod';
-        orders.push({
-          id: 'DEMO-' + ymd(d).replace(/-/g, '').slice(2) + '-' + pad(seq++),
-          source: 'demo',
-          createdAt: d.toISOString(),
-          customer: { name: pick(first) + ' ' + pick(last), phone: '09' + (100000000 + Math.floor(r() * 899999999)) },
-          fulfillment: delivery ? { type: 'delivery', address: 'Blk ' + (1 + Math.floor(r() * 40)) + ' Lot ' + (1 + Math.floor(r() * 30)) + ', ' + pick(places) + ', Caloocan City' } : { type: 'pickup', address: '' },
-          notes: r() < 0.2 ? pick(['Pakidagdagan po ng yelo sa isa', 'Please call when outside', 'Separate bag for the drinks', 'Extra napkins please']) : '',
-          items: items,
-          itemCount: items.reduce(function (s, i) { return s + i.qty; }, 0),
-          subtotal: subtotal,
-          total: subtotal,
-          payment: { method: payment, status: status === 'completed' ? 'paid' : 'unpaid' },
-          status: status,
-          history: history
-        });
-      }
-    }
-    return orders;
-  }
-
-  function buildDemoExpenses() {
-    var list = [];
-    var now = new Date();
-    function add(daysAgo, name, category, amount, notes) {
-      var d = new Date(now); d.setDate(d.getDate() - daysAgo);
-      list.push({ id: 'DEMO-EXP-' + pad(list.length + 1), source: 'demo', name: name, category: category, amount: amount, date: ymd(d), notes: notes || '' });
-    }
-    for (var w = 0; w < 7; w++) {
-      var base = w * 7;
-      if (base > 44) break;
-      add(base + 1, 'Noodles and siomai restock', 'Ingredients', 1750 + (w % 3) * 120, 'Weekly supplier order');
-      add(base + 2, 'Coconut juice and nata de coco', 'Ingredients', 1480 + (w % 2) * 160, 'Weekly market run');
-      add(base + 3, 'Fruit, jam and lemons', 'Ingredients', 620 + (w % 3) * 60, '');
-      add(base + 4, 'Cups, lids, straws, bowls', 'Packaging', 680 + (w % 2) * 90, '');
-      if (w % 2 === 0) add(base + 5, 'LPG refill', 'Utilities', 1050, '11 kg tank');
-    }
-    add(3, 'Stall rent', 'Rent', 3000, 'Monthly');
-    add(33, 'Stall rent', 'Rent', 3000, 'Monthly');
-    add(8, 'Electricity share', 'Utilities', 900, 'Monthly');
-    add(38, 'Electricity share', 'Utilities', 860, 'Monthly');
-    add(20, 'New ice shaver blade', 'Equipment', 450, '');
-    add(12, 'Delivery gas allowance', 'Transportation', 300, '');
-    return list;
-  }
 
   function ensureSeeded() {
     if (!read(KEYS.products, null)) write(KEYS.products, clone(DEFAULT_PRODUCTS));
@@ -260,12 +159,12 @@
     });
     if (changed) write(KEYS.products, saved);
     if (!read(KEYS.categories, null)) write(KEYS.categories, DEFAULT_CATEGORIES.slice());
-    if (!read(KEYS.demoSeeded, false)) {
-      var real = read(KEYS.orders, []).filter(function (o) { return o.source !== 'demo'; });
-      write(KEYS.orders, buildDemoOrders(DEFAULT_PRODUCTS).concat(real));
-      var realExp = read(KEYS.expenses, []).filter(function (e) { return e.source !== 'demo'; });
-      write(KEYS.expenses, buildDemoExpenses().concat(realExp));
-      write(KEYS.demoSeeded, true);
+    // Sample (demo) orders and expenses were removed. Clear any left in this browser.
+    if (!read(KEYS.demoCleared, false)) {
+      write(KEYS.orders, read(KEYS.orders, []).filter(function (o) { return o.source !== 'demo'; }));
+      write(KEYS.expenses, read(KEYS.expenses, []).filter(function (e) { return e.source !== 'demo'; }));
+      try { localStorage.removeItem('cm.v1.demoSeeded'); localStorage.removeItem('cm.admin.includeDemo'); } catch (e) {}
+      write(KEYS.demoCleared, true);
     }
   }
 
@@ -375,10 +274,9 @@
     saveCategories: function (cats) { write(KEYS.categories, cats); markDirty(); return later(cats); },
 
     // Orders
-    listOrders: function (opts) {
+    listOrders: function () {
       ensureSeeded();
-      var includeDemo = !opts || opts.includeDemo !== false;
-      var list = read(KEYS.orders, []).filter(function (o) { return includeDemo || o.source !== 'demo'; });
+      var list = read(KEYS.orders, []);
       list.sort(function (a, b) { return b.createdAt < a.createdAt ? -1 : 1; });
       return later(list);
     },
@@ -416,10 +314,9 @@
     },
 
     // Expenses
-    listExpenses: function (opts) {
+    listExpenses: function () {
       ensureSeeded();
-      var includeDemo = !opts || opts.includeDemo !== false;
-      var list = read(KEYS.expenses, []).filter(function (e) { return includeDemo || e.source !== 'demo'; });
+      var list = read(KEYS.expenses, []);
       list.sort(function (a, b) { return b.date < a.date ? -1 : b.date > a.date ? 1 : 0; });
       return later(list);
     },
@@ -435,19 +332,6 @@
     },
     deleteExpense: function (id) {
       write(KEYS.expenses, read(KEYS.expenses, []).filter(function (e) { return e.id !== id; }));
-      return later(true);
-    },
-
-    // Demo data controls
-    removeDemoData: function () {
-      write(KEYS.orders, read(KEYS.orders, []).filter(function (o) { return o.source !== 'demo'; }));
-      write(KEYS.expenses, read(KEYS.expenses, []).filter(function (e) { return e.source !== 'demo'; }));
-      write(KEYS.demoSeeded, true);
-      return later(true);
-    },
-    restoreDemoData: function () {
-      write(KEYS.demoSeeded, false);
-      ensureSeeded();
       return later(true);
     }
   };

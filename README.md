@@ -36,10 +36,8 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 - Orders placed in the same browser appear in the dashboard. Orders from other customers' phones arrive by **email** until the backend exists.
 - Product changes (price, photo, availability, new items) are a **draft** until you press **Publish to website** — see below.
 
-**Demo data**
-- The dashboard starts with sample orders and expenses so you can see how it works. They are marked **DEMO**.
-- Turn off **Include demo data** (sidebar) to see only real records.
-- Real website orders and expenses you record are never mixed into the demo set.
+**Records**
+- The dashboard has no sample data. It shows only real website orders and the expenses you record.
 
 **GCash**
 - GCash is a payment choice at checkout, but **no QR code and no online payment yet**. Customers are told you will send payment details when you confirm.

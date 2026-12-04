@@ -32,7 +32,7 @@
   var CONFIG = {
     shopName: 'Coco Mogu and Fried Noodles',
     orderEmail: 'natejoaquinaguisanda@gmail.com',
-    web3formsKey: '9b501d5d-c678-4bc7-8c78-19ad9e802dd6',
+    web3formsKey: '9dc47679-23e3-4d6e-a96d-d63c253fdbb9',
     web3formsUrl: 'https://api.web3forms.com/submit',
     phone: '0994 040 1443',
     // Where the live menu is published (GitHub Pages repository)

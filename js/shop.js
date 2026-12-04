@@ -1,0 +1,382 @@
+/* Coco Mogu and Fried Noodles — customer site (js/shop.js)
+   Menu → options → cart → checkout → order submitted.
+   All data goes through window.CM (js/store.js). */
+
+(function () {
+  'use strict';
+  var CM = window.CM;
+  var fmt = CM.format;
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var CATEGORY_NOTES = {
+    'Coco Mogu': 'Three flavors, ₱50 each. Comes with chewy nata de coco, or without if you prefer.',
+    'Fried Noodles': 'Hong Kong-style fried noodles topped with steamed siomai. No other toppings, just noodles and siomai.'
+  };
+
+  var state = { products: [], categories: [], activeCat: 'all', checkoutStep: 1, lastFocus: null };
+
+  // ---------------- Menu ----------------
+  function renderTabs() {
+    var tabs = $('#category-tabs');
+    var counts = {};
+    state.products.forEach(function (p) { counts[p.category] = (counts[p.category] || 0) + 1; });
+    var cats = state.categories.filter(function (c) { return counts[c]; });
+    var all = [{ id: 'all', label: 'All', n: state.products.length }].concat(cats.map(function (c) { return { id: c, label: c, n: counts[c] }; }));
+    tabs.innerHTML = all.map(function (t) {
+      return '<button type="button" class="tab" role="tab" aria-selected="' + (t.id === state.activeCat) + '" data-cat="' + esc(t.id) + '">' + esc(t.label) + '<span class="n">' + t.n + '</span></button>';
+    }).join('');
+  }
+
+  function cardHtml(p) {
+    var sold = !p.available;
+    return '<article class="card' + (sold ? ' soldout' : '') + '">' +
+      '<div class="card-media"><img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy" width="640" height="800">' +
+      '<span class="card-chip">' + esc(p.category) + '</span>' + (sold ? '<span class="soldout-tag">Sold out</span>' : '') + '</div>' +
+      '<div class="card-body"><h4>' + esc(p.name) + '</h4><p>' + esc(p.description) + '</p>' +
+      '<div class="card-foot"><span class="price">' + fmt.peso(p.price) + '</span>' +
+      '<button type="button" class="btn add-btn" data-add="' + esc(p.id) + '"' + (sold ? ' disabled' : '') + ' aria-label="Add ' + esc(p.name) + ' to cart">' +
+      (sold ? 'Sold out' : '<span aria-hidden="true">+</span> Add to cart') + '</button></div></div></article>';
+  }
+
+  function renderMenu() {
+    var list = $('#menu-list');
+    var order = state.categories.slice();
+    state.products.forEach(function (p) { if (order.indexOf(p.category) < 0) order.push(p.category); });
+    var items = state.products.slice().sort(function (a, b) {
+      return order.indexOf(a.category) - order.indexOf(b.category) || (a.sort || 0) - (b.sort || 0);
+    });
+    var head = '';
+    if (state.activeCat !== 'all') {
+      items = items.filter(function (p) { return p.category === state.activeCat; });
+      head = '<div class="cat-head"><h3>' + esc(state.activeCat) + '</h3>' +
+        (CATEGORY_NOTES[state.activeCat] ? '<p>' + esc(CATEGORY_NOTES[state.activeCat]) + '</p>' : '') + '</div>';
+    }
+    list.innerHTML = items.length
+      ? head + '<div class="grid">' + items.map(cardHtml).join('') + '</div>'
+      : '<p class="empty-menu">No products to show right now.</p>';
+  }
+
+  function loadMenu() {
+    return Promise.all([CM.api.listProducts(), CM.api.listCategories()]).then(function (r) {
+      state.products = r[0];
+      state.categories = r[1];
+      renderTabs();
+      renderMenu();
+    });
+  }
+
+  // ---------------- Overlays ----------------
+  function openOverlay(el) {
+    var t = document.getElementById('toast');
+    if (t) t.hidden = true;
+    state.lastFocus = document.activeElement;
+    el.hidden = false;
+    document.body.classList.add('locked');
+    requestAnimationFrame(function () { el.classList.add('open'); });
+    var f = el.querySelector('input:not([type=hidden]), button:not([data-close]), [data-close]');
+    setTimeout(function () { if (f) f.focus(); }, 60);
+  }
+  function closeOverlay(el) {
+    el.classList.remove('open');
+    setTimeout(function () {
+      el.hidden = true;
+      if (!$$('.overlay').some(function (o) { return !o.hidden; })) document.body.classList.remove('locked');
+      if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+    }, 180);
+  }
+  $$('.overlay').forEach(function (ov) {
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov || e.target.closest('[data-close]')) closeOverlay(ov);
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var open = $$('.overlay').filter(function (o) { return !o.hidden; }).pop();
+    if (open) closeOverlay(open);
+  });
+
+  // ---------------- Options sheet ----------------
+  var sheetProduct = null;
+  function openOptions(product) {
+    sheetProduct = product;
+    var preset = CM.optionPresets[product.optionPreset] || CM.optionPresets.none;
+    var groups = preset.groups.map(function (g) {
+      var inputs = g.choices.map(function (c) {
+        var type = g.type === 'multi' ? 'checkbox' : 'radio';
+        var checked = g.type !== 'multi' && c === g.default ? ' checked' : '';
+        return '<label class="choice"><input type="' + type + '" name="opt-' + g.id + '" value="' + esc(c) + '"' + checked + '><span>' + esc(c) + '</span></label>';
+      }).join('');
+      return '<fieldset class="opt-group"><legend>' + esc(g.name) + (g.note ? '<small>' + esc(g.note) + '</small>' : '') + '</legend><div class="choices">' + inputs + '</div></fieldset>';
+    }).join('');
+    $('#options-body').innerHTML =
+      '<div class="sheet-media"><img src="' + esc(product.image) + '" alt="' + esc(product.name) + '"></div>' +
+      '<div class="sheet-info"><h3 id="opt-title">' + esc(product.name) + '</h3>' +
+      '<p class="price">' + fmt.peso(product.price) + '</p><p class="desc">' + esc(product.description) + '</p>' + groups +
+      '<div class="sheet-foot"><div class="qty" role="group" aria-label="Quantity"><button type="button" data-q="-1" aria-label="One less">−</button><output id="opt-qty">1</output><button type="button" data-q="1" aria-label="One more">+</button></div>' +
+      '<button type="button" class="btn" id="opt-add">Add to cart · <span id="opt-total">' + fmt.peso(product.price) + '</span></button></div></div>';
+    openOverlay($('#options-overlay'));
+  }
+
+  $('#options-body').addEventListener('click', function (e) {
+    var q = e.target.closest('[data-q]');
+    var out = $('#opt-qty');
+    if (q) {
+      var n = Math.max(1, Math.min(50, Number(out.textContent) + Number(q.dataset.q)));
+      out.textContent = n;
+      $('#opt-total').textContent = fmt.peso(n * sheetProduct.price);
+      $('[data-q="-1"]', this).disabled = n <= 1;
+    }
+    if (e.target.closest('#opt-add')) {
+      var preset = CM.optionPresets[sheetProduct.optionPreset] || CM.optionPresets.none;
+      var options = {};
+      preset.groups.forEach(function (g) {
+        var checked = $$('input[name="opt-' + g.id + '"]:checked').map(function (i) { return i.value; });
+        options[g.id] = g.type === 'multi' ? checked : (checked[0] || g.default);
+      });
+      CM.cart.add(sheetProduct, options, Number(out.textContent));
+      closeOverlay($('#options-overlay'));
+      toast(Number(out.textContent) + ' × ' + sheetProduct.name + ' added');
+    }
+  });
+
+  // ---------------- Cart ----------------
+  function renderCart() {
+    var items = CM.cart.items();
+    var count = CM.cart.count();
+    var total = fmt.peso(CM.cart.subtotal());
+    $$('[data-cart-count]').forEach(function (el) { el.textContent = count; });
+    $$('[data-cart-total]').forEach(function (el) { el.textContent = total; });
+    $$('[data-cart-items-label]').forEach(function (el) { el.textContent = count ? '(' + count + (count === 1 ? ' item)' : ' items)') : ''; });
+    $$('[data-cart-word]').forEach(function (el) { el.textContent = count === 1 ? 'item' : 'items'; });
+    $('#open-cart').setAttribute('aria-label', 'Open cart, ' + count + (count === 1 ? ' item' : ' items'));
+    $('#cart-bar').hidden = !count;
+
+    var lines = $('#cart-lines');
+    if (!items.length) {
+      lines.innerHTML = '<div class="cart-empty"><b>Your cart is empty</b>Add a Coco Mogu or some noodles to get started.<div class="actions" style="justify-content:center"><button type="button" class="btn" data-close>Browse the menu</button></div></div>';
+      $('#cart-foot').hidden = true;
+    } else {
+      $('#cart-foot').hidden = false;
+      lines.innerHTML = items.map(function (x) {
+        return '<div class="line"><img src="' + esc(x.image) + '" alt=""><div><h4>' + esc(x.name) + '</h4>' +
+          (x.optionsText ? '<p class="opts">' + esc(x.optionsText) + '</p>' : '') +
+          '<p class="unit">' + fmt.peso(x.price) + ' each</p>' +
+          '<div class="line-actions"><div class="qty" role="group" aria-label="Quantity for ' + esc(x.name) + '">' +
+          '<button type="button" data-line="' + esc(x.key) + '" data-d="-1" aria-label="One less"' + (x.qty <= 1 ? ' disabled' : '') + '>−</button>' +
+          '<output>' + x.qty + '</output>' +
+          '<button type="button" data-line="' + esc(x.key) + '" data-d="1" aria-label="One more">+</button></div>' +
+          '<span class="line-total">' + fmt.peso(x.qty * x.price) + '</span>' +
+          '<button type="button" class="remove" data-remove="' + esc(x.key) + '">Remove</button></div></div></div>';
+      }).join('');
+    }
+    renderSummaries();
+  }
+
+  function renderSummaries() {
+    var items = CM.cart.items();
+    $$('[data-summary-lines]').forEach(function (box) {
+      box.innerHTML = items.map(function (x) {
+        return '<div class="mini"><img src="' + esc(x.image) + '" alt=""><div><b>' + x.qty + ' × ' + esc(x.name) + '</b>' +
+          (x.optionsText ? '<small>' + esc(x.optionsText) + '</small>' : '') + '</div><b>' + fmt.peso(x.qty * x.price) + '</b></div>';
+      }).join('');
+    });
+  }
+
+  $('#cart-lines').addEventListener('click', function (e) {
+    var d = e.target.closest('[data-d]');
+    if (d) {
+      var line = CM.cart.items().filter(function (x) { return x.key === d.dataset.line; })[0];
+      if (line) CM.cart.setQty(line.key, line.qty + Number(d.dataset.d));
+    }
+    var r = e.target.closest('[data-remove]');
+    if (r) CM.cart.remove(r.dataset.remove);
+  });
+
+  function bumpCart() {
+    var b = $('#open-cart');
+    b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
+  }
+
+  // ---------------- Checkout ----------------
+  function setStep(n) {
+    state.checkoutStep = n;
+    $$('#checkout-overlay [data-step]').forEach(function (el) { el.hidden = Number(el.dataset.step) !== n; });
+    $$('[data-step-dot]').forEach(function (el) { el.classList.toggle('on', Number(el.dataset.stepDot) <= n); });
+    $('#checkout-overlay .checkout').scrollTop = 0;
+  }
+
+  function renderPayments() {
+    $('#payment-methods').innerHTML = CM.payments.methods.map(function (m, i) {
+      return '<label class="radio-card"><input type="radio" name="payment" value="' + m.id + '"' + (i === 0 ? ' checked' : '') + '>' +
+        '<span><b>' + esc(m.label) + (m.id === 'gcash' && !m.enabledOnline ? '<span class="soon">Online payment coming soon</span>' : '') + '</b>' +
+        '<small>' + esc(m.description) + '</small></span></label>';
+    }).join('');
+  }
+
+  function formValues() {
+    var f = $('#checkout-form');
+    var el = f.elements;
+    return {
+      name: el.namedItem('name').value.trim(),
+      phone: el.namedItem('phone').value.trim(),
+      fulfillment: (f.querySelector('input[name=fulfillment]:checked') || {}).value || 'pickup',
+      address: el.namedItem('address').value.trim(),
+      notes: el.namedItem('notes').value.trim(),
+      payment: (f.querySelector('input[name=payment]:checked') || {}).value || 'gcash'
+    };
+  }
+
+  function validate(v) {
+    var problems = [];
+    var name = $('#c-name'), phone = $('#c-phone'), address = $('#c-address');
+    [name, phone, address].forEach(function (el) { el.removeAttribute('aria-invalid'); });
+    if (!v.name) { problems.push('your full name'); name.setAttribute('aria-invalid', 'true'); }
+    if ((v.phone.replace(/\D/g, '')).length < 10) { problems.push('a contact number (at least 10 digits)'); phone.setAttribute('aria-invalid', 'true'); }
+    if (v.fulfillment === 'delivery' && !v.address) { problems.push('your delivery address'); address.setAttribute('aria-invalid', 'true'); }
+    return problems;
+  }
+
+  function buildOrder(v) {
+    var items = CM.cart.items().map(function (x) {
+      return { productId: x.productId, name: x.name, image: x.image, price: x.price, qty: x.qty, options: x.options, optionsText: x.optionsText, lineTotal: x.qty * x.price };
+    });
+    var subtotal = items.reduce(function (s, i) { return s + i.lineTotal; }, 0);
+    var d = new Date();
+    return {
+      id: 'CM-' + fmt.ymd(d).replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
+      customer: { name: v.name, phone: v.phone },
+      fulfillment: { type: v.fulfillment, address: v.fulfillment === 'delivery' ? v.address : '' },
+      notes: v.notes,
+      items: items,
+      itemCount: items.reduce(function (s, i) { return s + i.qty; }, 0),
+      subtotal: subtotal,
+      total: subtotal,
+      payment: { method: v.payment, status: 'unpaid' }
+    };
+  }
+
+  $('#go-checkout').addEventListener('click', function () {
+    if (!CM.cart.count()) return;
+    closeOverlay($('#cart-overlay'));
+    setStep(1);
+    setTimeout(function () { openOverlay($('#checkout-overlay')); }, 190);
+  });
+
+  $('#checkout-form').addEventListener('input', function (e) {
+    if (e.target.getAttribute('aria-invalid')) e.target.removeAttribute('aria-invalid');
+  });
+
+  $('#checkout-form').addEventListener('change', function (e) {
+    if (e.target.name === 'fulfillment') $('#address-field').hidden = e.target.value !== 'delivery';
+  });
+
+  $('#checkout-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = formValues();
+    var problems = validate(v);
+    var err = $('#details-error');
+    if (problems.length) {
+      err.textContent = 'Please enter ' + problems.join(', ') + '.';
+      err.hidden = false;
+      return;
+    }
+    err.hidden = true;
+    $('#r-customer').innerHTML = '<b>' + esc(v.name) + '</b> · ' + esc(v.phone) + '<br>' +
+      (v.fulfillment === 'delivery' ? 'Delivery to ' + esc(v.address) : 'Pickup at our stall, 38 Sapphire - Franville V Street, Barangay 172') +
+      (v.notes ? '<br><span class="optional">Instructions: ' + esc(v.notes) + '</span>' : '');
+    var m = CM.payments.methods.filter(function (x) { return x.id === v.payment; })[0];
+    $('#r-payment').innerHTML = '<b>' + esc(m.label) + '</b><br><span class="optional">' + esc(m.description) + '</span>';
+    $('#place-error').hidden = true;
+    setStep(2);
+  });
+
+  $$('#checkout-overlay [data-back]').forEach(function (b) { b.addEventListener('click', function () { setStep(1); }); });
+
+  $('#place-order').addEventListener('click', function () {
+    var btn = this;
+    var v = formValues();
+    if (!CM.cart.count()) return;
+    var order = buildOrder(v);
+    btn.disabled = true;
+    btn.textContent = 'Placing order…';
+    $('#place-error').hidden = true;
+
+    // 1) notify the shop by email, 2) save to the system, 3) start payment (placeholder until backend)
+    CM.emailOrder(order)
+      .then(function () { return CM.api.createOrder(order); })
+      .then(function (saved) { return CM.payments.start(saved).then(function () { return saved; }); })
+      .then(function (saved) {
+        $('#d-id').textContent = saved.id;
+        $('#d-text').textContent = 'Salamat, ' + saved.customer.name.split(' ')[0] + '! We got your order (' + fmt.peso(saved.total) + ') and will contact you at ' +
+          saved.customer.phone + ' to confirm.' + (saved.payment.method === 'gcash' ? ' We will send the GCash payment details when we confirm.' : ' Please prepare cash for ' + (saved.fulfillment.type === 'delivery' ? 'delivery.' : 'pickup.'));
+        CM.cart.clear();
+        $('#checkout-form').reset();
+        $('#address-field').hidden = true;
+        setStep(3);
+      })
+      .catch(function () {
+        var e = $('#place-error');
+        e.textContent = 'Sorry, we couldn’t send your order. Please check your internet and try again, or call/text us at ' + CM.config.phone + '.';
+        e.hidden = false;
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = 'Place order';
+      });
+  });
+
+  $('#order-again').addEventListener('click', function () {
+    closeOverlay($('#checkout-overlay'));
+    setTimeout(function () { location.hash = 'menu'; }, 200);
+  });
+
+  // ---------------- Toast ----------------
+  var toastTimer;
+  function toast(msg) {
+    var t = $('#toast');
+    t.innerHTML = '<span>' + esc(msg) + '</span><button type="button">View cart</button>';
+    t.hidden = false;
+    $('button', t).onclick = function () { t.hidden = true; openOverlay($('#cart-overlay')); };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 3200);
+  }
+
+  // ---------------- Events ----------------
+  $('#category-tabs').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-cat]');
+    if (!t) return;
+    state.activeCat = t.dataset.cat;
+    renderTabs();
+    renderMenu();
+  });
+  $('#menu-list').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-add]');
+    if (!b) return;
+    var p = state.products.filter(function (x) { return x.id === b.dataset.add; })[0];
+    if (!p || !p.available) return;
+    var preset = CM.optionPresets[p.optionPreset] || CM.optionPresets.none;
+    if (preset.groups.length) openOptions(p);
+    else { CM.cart.add(p, {}, 1); toast('1 × ' + p.name + ' added'); }
+  });
+  $('#open-cart').addEventListener('click', function () { openOverlay($('#cart-overlay')); });
+  $('#cart-bar').addEventListener('click', function () { openOverlay($('#cart-overlay')); });
+  window.addEventListener('scroll', function () { $('.site-header').classList.toggle('scrolled', window.scrollY > 8); }, { passive: true });
+
+  CM.cart.onChange(function () { renderCart(); bumpCart(); });
+  // Keep tabs in sync (cart or menu edited in another tab, e.g. the admin page)
+  window.addEventListener('storage', function (e) {
+    if (!e.key) return;
+    if (e.key.indexOf('cm.v1.cart') === 0) renderCart();
+    if (e.key.indexOf('cm.v1.products') === 0 || e.key.indexOf('cm.v1.categories') === 0) loadMenu();
+  });
+
+  renderPayments();
+  renderCart();
+  loadMenu();
+})();

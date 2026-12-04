@@ -17,6 +17,7 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 | `js/store.js` | **Shared data layer** — products, cart, orders, expenses, payments |
 | `js/shop.js` | Customer site logic (menu, options, cart, checkout) |
 | `js/admin.js` | Admin logic (dashboard, order workflow, product editor, accounting, reports) |
+| `data/menu.json` | **The published menu** everyone sees (written by the admin's Publish button) |
 | `images/menu/` | One photo per menu item (640 × 800) |
 | `images/` | Logo, hero photos, website QR code |
 
@@ -33,7 +34,7 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 - Sign in at `admin.html` with the demo login: **admin / cocomogu**.
 - **This login is a demonstration only.** Anyone who reads the code can find it. Real sign-in and admin-only access must be built in the backend.
 - Orders placed in the same browser appear in the dashboard. Orders from other customers' phones arrive by **email** until the backend exists.
-- Product changes (price, photo, availability, new items) update the shop **in the same browser** right away. After the backend, they will update for everyone.
+- Product changes (price, photo, availability, new items) are a **draft** until you press **Publish to website** — see below.
 
 **Demo data**
 - The dashboard starts with sample orders and expenses so you can see how it works. They are marked **DEMO**.
@@ -43,6 +44,28 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 **GCash**
 - GCash is a payment choice at checkout, but **no QR code and no online payment yet**. Customers are told you will send payment details when you confirm.
 - The spot to connect it later is `CM.payments.start()` in `js/store.js`.
+
+## Adding menu items (admin only)
+
+Only someone with **both** the admin login **and** a GitHub token for this repo can change the menu customers see. The token is the real lock — the demo login alone cannot publish anything.
+
+**One-time setup (about 2 minutes)**
+1. On GitHub, open **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token** (direct link: https://github.com/settings/personal-access-tokens/new).
+2. Name: `Coco Mogu menu`. Expiration: up to 1 year.
+3. **Repository access → Only select repositories → `coconoodles`.**
+4. **Permissions → Repository permissions → Contents → Read and write.** Leave everything else alone.
+5. **Generate token**, copy it (starts with `github_pat_`).
+6. In the admin dashboard → **Products** → **Connect GitHub** → paste it → **Connect**.
+
+The token is saved only in that browser. Never send it to anyone or put it in the code. If it leaks, delete it on GitHub and make a new one.
+
+**Adding or changing items**
+1. **Products → Add product** (name, price, category, description, photo, options). Edit or hide existing ones the same way.
+2. The panel at the top lists your unpublished changes.
+3. Press **Publish to website**. Photos go to `images/menu/`, the menu goes to `data/menu.json`.
+4. Customers see the new menu in about 1–2 minutes (GitHub Pages rebuild).
+
+**Discard changes** throws away the draft and goes back to what is live.
 
 ## Connecting a backend later
 

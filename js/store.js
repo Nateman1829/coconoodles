@@ -34,7 +34,9 @@
     orderEmail: 'natejoaquinaguisanda@gmail.com',
     web3formsKey: '9b501d5d-c678-4bc7-8c78-19ad9e802dd6',
     web3formsUrl: 'https://api.web3forms.com/submit',
-    phone: '0994 040 1443'
+    phone: '0994 040 1443',
+    // Where the live menu is published (GitHub Pages repository)
+    github: { owner: 'Nateman1829', repo: 'coconoodles', branch: 'main', menuPath: 'data/menu.json', imageDir: 'images/menu' }
   };
 
   var KEYS = {
@@ -43,7 +45,9 @@
     orders: 'cm.v1.orders',
     expenses: 'cm.v1.expenses',
     cart: 'cm.v1.cart',
-    demoSeeded: 'cm.v1.demoSeeded'
+    demoSeeded: 'cm.v1.demoSeeded',
+    menuDirty: 'cm.v1.menuDirty',
+    githubToken: 'cm.v1.githubToken'
   };
 
   // ---------- Safe browser storage ----------
@@ -265,9 +269,76 @@
     }
   }
 
+  // ---------- Published menu (data/menu.json on the website) ----------
+  // The shop shows the PUBLISHED menu to every customer.
+  // The admin edits a DRAFT in this browser, then publishes it.
+  var published = null;
+  function fetchPublished() {
+    if (!window.fetch) return Promise.resolve(null);
+    return fetch(CONFIG.github.menuPath + '?v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('no menu'); return r.json(); })
+      .then(function (m) {
+        if (!m || !Array.isArray(m.products)) throw new Error('bad menu');
+        published = { categories: m.categories || DEFAULT_CATEGORIES.slice(), products: m.products, updatedAt: m.updatedAt || null };
+        return published;
+      })
+      .catch(function () { return null; });
+  }
+  function menuKey(p) {
+    return JSON.stringify([p.name, p.category, Number(p.price), p.description, p.image, !!p.available, p.optionPreset, p.sort || 0]);
+  }
+  function diffMenu(draftProducts, draftCats, pub) {
+    var changes = [];
+    var pubMap = {};
+    (pub ? pub.products : []).forEach(function (p) { pubMap[p.id] = p; });
+    draftProducts.forEach(function (p) {
+      var old = pubMap[p.id];
+      if (!old) changes.push({ type: 'added', name: p.name });
+      else if (menuKey(old) !== menuKey(p)) changes.push({ type: 'edited', name: p.name });
+      delete pubMap[p.id];
+    });
+    Object.keys(pubMap).forEach(function (id) { changes.push({ type: 'removed', name: pubMap[id].name }); });
+    if (pub && JSON.stringify(pub.categories) !== JSON.stringify(draftCats)) changes.push({ type: 'categories', name: 'Categories' });
+    return changes;
+  }
+  function markDirty() { write(KEYS.menuDirty, true); }
+
   // ---------- API (swap these for fetch() calls later) ----------
   var api = {
-    // Products
+    // Live menu that customers see (falls back to the draft/default menu
+    // when the menu file cannot be loaded, e.g. when opened as a local file).
+    getPublishedMenu: function () {
+      return fetchPublished().then(function (m) {
+        if (m) return clone(m);
+        ensureSeeded();
+        return { categories: read(KEYS.categories, DEFAULT_CATEGORIES), products: read(KEYS.products, DEFAULT_PRODUCTS), fallback: true };
+      });
+    },
+    // Admin: make sure the draft starts from the live menu, unless it has unpublished edits.
+    syncDraft: function () {
+      ensureSeeded();
+      return fetchPublished().then(function (m) {
+        if (m && !read(KEYS.menuDirty, false)) {
+          write(KEYS.products, clone(m.products));
+          write(KEYS.categories, clone(m.categories));
+        }
+        return later({ live: !!m, dirty: !!read(KEYS.menuDirty, false) });
+      });
+    },
+    menuChanges: function () {
+      if (!published) return later([]);
+      return later(diffMenu(read(KEYS.products, []), read(KEYS.categories, []), published));
+    },
+    discardMenuChanges: function () {
+      return fetchPublished().then(function (m) {
+        write(KEYS.products, clone(m ? m.products : DEFAULT_PRODUCTS));
+        write(KEYS.categories, clone(m ? m.categories : DEFAULT_CATEGORIES));
+        write(KEYS.menuDirty, false);
+        return true;
+      });
+    },
+
+    // Products (the admin's draft menu)
     listProducts: function () {
       ensureSeeded();
       var list = read(KEYS.products, DEFAULT_PRODUCTS);
@@ -283,22 +354,25 @@
       var i = list.findIndex(function (x) { return x.id === p.id; });
       if (i >= 0) list[i] = p; else list.push(p);
       if (!write(KEYS.products, list)) return Promise.reject(new Error('Storage is full. Try a smaller image.'));
+      markDirty();
       return later(p);
     },
     deleteProduct: function (id) {
       var list = read(KEYS.products, []).filter(function (x) { return x.id !== id; });
       write(KEYS.products, list);
+      markDirty();
       return later(true);
     },
     resetMenu: function () {
       write(KEYS.products, clone(DEFAULT_PRODUCTS));
       write(KEYS.categories, DEFAULT_CATEGORIES.slice());
+      markDirty();
       return later(true);
     },
 
     // Categories
     listCategories: function () { ensureSeeded(); return later(read(KEYS.categories, DEFAULT_CATEGORIES)); },
-    saveCategories: function (cats) { write(KEYS.categories, cats); return later(cats); },
+    saveCategories: function (cats) { write(KEYS.categories, cats); markDirty(); return later(cats); },
 
     // Orders
     listOrders: function (opts) {
@@ -417,6 +491,79 @@
     }
   };
 
+  // ---------- Publishing the menu to the website (GitHub) ----------
+  // Only someone with a GitHub token that can write to the repository can
+  // publish. The token is kept in this browser only. This is the real lock
+  // until the backend exists — the admin login screen is only a demo.
+  function b64utf8(str) { return btoa(unescape(encodeURIComponent(str))); }
+  function gh(path, opts, token) {
+    var g = CONFIG.github;
+    opts = opts || {};
+    return fetch('https://api.github.com/repos/' + g.owner + '/' + g.repo + path, {
+      method: opts.method || 'GET',
+      headers: { 'Authorization': 'Bearer ' + (token || read(KEYS.githubToken, '')), 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) { return { status: res.status, ok: res.ok, data: data }; });
+    });
+  }
+  function putFile(path, base64, message) {
+    var g = CONFIG.github;
+    return gh('/contents/' + path + '?ref=' + g.branch).then(function (cur) {
+      var body = { message: message, content: base64, branch: g.branch };
+      if (cur.ok && cur.data && cur.data.sha) body.sha = cur.data.sha;
+      return gh('/contents/' + path, { method: 'PUT', body: body });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'GitHub refused the change. The token may be expired or missing "Contents: Read and write".' : 'GitHub error ' + r.status + (r.data && r.data.message ? ': ' + r.data.message : ''));
+      return r.data;
+    });
+  }
+  function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'item'; }
+
+  var publisher = {
+    isConnected: function () { return !!read(KEYS.githubToken, ''); },
+    repoName: function () { return CONFIG.github.owner + '/' + CONFIG.github.repo; },
+    connect: function (token) {
+      token = String(token || '').trim();
+      if (!token) return Promise.reject(new Error('Paste your GitHub token first.'));
+      return gh('', {}, token).then(function (r) {
+        if (r.status === 401) throw new Error('GitHub did not accept this token. Check that you copied all of it.');
+        if (!r.ok) throw new Error('This token cannot open ' + publisher.repoName() + '. Give it access to that repository.');
+        if (r.data.permissions && r.data.permissions.push === false) throw new Error('This token can read but not change ' + publisher.repoName() + '. Set "Contents" to "Read and write".');
+        write(KEYS.githubToken, token);
+        return true;
+      });
+    },
+    disconnect: function () { write(KEYS.githubToken, ''); try { localStorage.removeItem(KEYS.githubToken); } catch (e) {} },
+    // Uploads new photos, then the menu file. onStep(text) reports progress.
+    publish: function (onStep) {
+      onStep = onStep || function () {};
+      if (!publisher.isConnected()) return Promise.reject(new Error('Connect GitHub first.'));
+      var g = CONFIG.github;
+      var products = read(KEYS.products, []);
+      var cats = read(KEYS.categories, DEFAULT_CATEGORIES);
+      var chain = Promise.resolve();
+      products.forEach(function (p) {
+        if (String(p.image || '').indexOf('data:image') !== 0) return;
+        chain = chain.then(function () {
+          onStep('Uploading photo for ' + p.name + '…');
+          var path = g.imageDir + '/' + slug(p.name) + '-' + Date.now().toString(36) + '.jpg';
+          return putFile(path, p.image.split(',')[1], 'Add menu photo: ' + p.name).then(function () { p.image = path; });
+        });
+      });
+      return chain.then(function () {
+        onStep('Updating the menu…');
+        var menu = { version: 1, updatedAt: new Date().toISOString(), categories: cats, products: products };
+        return putFile(g.menuPath, b64utf8(JSON.stringify(menu, null, 2) + '\n'), 'Update menu from admin dashboard').then(function () {
+          write(KEYS.products, products);
+          write(KEYS.menuDirty, false);
+          published = { categories: clone(cats), products: clone(products), updatedAt: menu.updatedAt };
+          return true;
+        });
+      });
+    }
+  };
+
   // ---------- Notifications (email via Web3Forms) ----------
   function orderMessage(o) {
     var lines = o.items.map(function (i) {
@@ -478,6 +625,7 @@
     api: api,
     cart: cart,
     payments: payments,
+    publisher: publisher,
     emailOrder: emailOrder,
     orderMessage: orderMessage,
     optionPresets: OPTION_PRESETS,

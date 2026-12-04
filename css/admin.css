@@ -206,6 +206,19 @@ td .sub { display: block; color: var(--muted); font-size: 13px; }
 .cat-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 0; }
 .cat-row small { color: var(--muted); white-space: nowrap; }
 
+/* Live menu publishing */
+.live-panel.has-changes { border-color: #EED9A0; background: #FFFBEF; }
+.live-msg { margin: 0 0 8px; }
+.change-list { margin: 0 0 14px; padding-left: 20px; font-size: 14px; }
+.change-list li { margin: 2px 0; }
+.gh-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: #F3EDE0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gh-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #B9AE96; }
+.gh-status.on { background: var(--green-soft); color: var(--green); }
+.gh-status.on::before { background: var(--green); }
+.hint-text { color: var(--muted); font-size: 13px; }
+.steps-list { margin: 0 0 6px; padding-left: 20px; font-size: 14px; }
+.steps-list li { margin: 6px 0; }
+
 /* Order drawer */
 .overlay { position: fixed; inset: 0; z-index: 60; background: rgba(30, 42, 27, .5); display: flex; align-items: center; justify-content: center; padding: 16px; opacity: 0; transition: opacity .2s var(--ease); }
 .overlay.open { opacity: 1; }

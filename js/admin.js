@@ -69,7 +69,7 @@
   function writePref(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
   function load() {
-    return Promise.all([
+    return CM.api.syncDraft().then(function (st) { S.menuLive = st.live; return CM.api.menuChanges(); }).then(function (ch) { S.menuChanges = ch; }).then(function () { return Promise.all([
       CM.api.listOrders({ includeDemo: S.includeDemo }),
       CM.api.listExpenses({ includeDemo: S.includeDemo }),
       CM.api.listProducts(),
@@ -81,7 +81,7 @@
       badge.hidden = !pending; badge.textContent = pending;
       $('#data-badge').textContent = S.includeDemo ? 'Demo + website data' : 'Website data only';
       $('#demo-banner').hidden = !S.includeDemo;
-    });
+    }); });
   }
 
   // ---------------- Small UI helpers ----------------
@@ -361,11 +361,11 @@
     var list = S.products.filter(function (p) {
       return (S.pf.cat === 'all' || p.category === S.pf.cat) && (!q || (p.name + ' ' + p.description).toLowerCase().indexOf(q) >= 0);
     });
-    var html = '<div class="note">Changes save in this browser and update the shop page right away in this browser. Once the backend is connected, they will update for every customer.</div>' +
+    var html = livePanel() +
       '<div class="panel"><div class="toolbar"><input class="grow" type="search" id="p-q" placeholder="Search products" value="' + esc(S.pf.q) + '" aria-label="Search products">' +
       '<select id="p-cat" aria-label="Category"><option value="all">All categories</option>' + S.categories.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
       '<button type="button" class="btn btn-outline" id="p-cats">Manage categories</button><button type="button" class="btn" id="p-add">+ Add product</button></div></div>' +
-      '<div class="panel"><div class="panel-head"><div><h2>' + list.length + (list.length === 1 ? ' product' : ' products') + '</h2><p>' + S.products.filter(function (p) { return p.available; }).length + ' available on the menu</p></div><button type="button" class="link-btn" id="p-reset">Reset menu to default</button></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>' + list.length + (list.length === 1 ? ' product' : ' products') + '</h2><p>' + S.products.filter(function (p) { return p.available; }).length + ' available on the menu</p></div></div>' +
       (list.length ? '<div class="prod-list">' + list.map(function (p) {
         return '<div class="prod' + (p.available ? '' : ' off') + '"><img src="' + esc(p.image) + '" alt=""><div><h4>' + esc(p.name) + '</h4>' +
           '<p class="meta">' + esc(p.category) + ' · ' + esc((CM.optionPresets[p.optionPreset] || CM.optionPresets.none).label.split(' (')[0]) + '</p>' +
@@ -380,11 +380,7 @@
     $('#p-cat').onchange = function () { S.pf.cat = this.value; renderProducts(); };
     $('#p-add').onclick = function () { productForm(null); };
     $('#p-cats').onclick = categoriesForm;
-    $('#p-reset').onclick = function () {
-      confirmBox('Reset the menu to the original 4 products and 2 categories? Products you added will be removed.', 'Reset menu', true).then(function (ok) {
-        if (ok) CM.api.resetMenu().then(load).then(function () { renderView(); toast('Menu reset to default'); });
-      });
-    };
+    bindLivePanel();
     $('#view').onclick = function (e) {
       var ed = e.target.closest('[data-edit]'); if (ed) productForm(ed.dataset.edit);
       var de = e.target.closest('[data-del]');
@@ -402,6 +398,94 @@
       p.available = av.checked;
       CM.api.saveProduct(p).then(load).then(function () { renderView(); toast(p.name + (p.available ? ' is available' : ' marked unavailable')); });
     };
+  }
+
+  // ---- Live menu: publish the draft to the website ----
+  var CHANGE_VERB = { added: 'Added', edited: 'Edited', removed: 'Removed', categories: 'Changed' };
+  function changeItems(ch) {
+    return ch.map(function (c) { return '<li>' + CHANGE_VERB[c.type] + ' <b>' + esc(c.name) + '</b></li>'; }).join('');
+  }
+  function livePanel() {
+    var ch = S.menuChanges || [];
+    var connected = CM.publisher.isConnected();
+    var list = changeItems(ch.slice(0, 6)) + (ch.length > 6 ? '<li>and ' + (ch.length - 6) + ' more</li>' : '');
+    return '<div class="panel live-panel' + (ch.length ? ' has-changes' : '') + '"><div class="panel-head"><div><h2>Live menu</h2><p>' +
+      (S.menuLive ? 'The menu customers see on the website.' : 'The live menu file could not be loaded here. Publishing will create it.') + '</p></div>' +
+      '<span class="gh-status ' + (connected ? 'on' : '') + '">' + (connected ? 'GitHub connected · ' + esc(CM.publisher.repoName()) : 'GitHub not connected') + '</span></div>' +
+      (ch.length
+        ? '<p class="live-msg"><b>' + ch.length + (ch.length === 1 ? ' unpublished change' : ' unpublished changes') + '.</b> Customers won’t see ' + (ch.length === 1 ? 'it' : 'them') + ' until you publish.</p><ul class="change-list">' + list + '</ul>'
+        : '<p class="live-msg">Everything here is live on the website. Add or edit products below, then publish.</p>') +
+      '<div class="toolbar">' +
+      (connected
+        ? '<button type="button" class="btn" id="m-publish"' + (ch.length || !S.menuLive ? '' : ' disabled') + '>Publish to website</button>' +
+          (ch.length ? '<button type="button" class="btn btn-outline" id="m-discard">Discard changes</button>' : '') +
+          '<button type="button" class="link-btn" id="m-disconnect">Disconnect GitHub</button>'
+        : '<button type="button" class="btn" id="m-connect">Connect GitHub to publish</button>' +
+          (ch.length ? '<button type="button" class="btn btn-outline" id="m-discard">Discard changes</button>' : '') +
+          '<span class="hint-text">Only someone with your GitHub key can change the live menu.</span>') +
+      '</div></div>';
+  }
+  function bindLivePanel() {
+    if ($('#m-connect')) $('#m-connect').onclick = connectForm;
+    if ($('#m-disconnect')) $('#m-disconnect').onclick = function () {
+      confirmBox('Disconnect GitHub on this device? You will need the token again to publish.', 'Disconnect', true).then(function (ok) {
+        if (ok) { CM.publisher.disconnect(); renderView(); toast('GitHub disconnected on this device'); }
+      });
+    };
+    if ($('#m-discard')) $('#m-discard').onclick = function () {
+      confirmBox('Throw away your unpublished menu changes and go back to the live menu?', 'Discard changes', true).then(function (ok) {
+        if (ok) CM.api.discardMenuChanges().then(load).then(function () { renderView(); toast('Changes discarded'); });
+      });
+    };
+    if ($('#m-publish')) $('#m-publish').onclick = publishFlow;
+  }
+  function connectForm() {
+    modal('Connect GitHub to publish the menu',
+      '<p style="margin-top:0">Publishing saves the menu to your website on GitHub. GitHub only allows it with a private key (a <b>token</b>) from your account. You only do this once on each device.</p>' +
+      '<ol class="steps-list">' +
+      '<li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → New fine-grained token</a> (signed in as Nateman1829).</li>' +
+      '<li><b>Token name:</b> Coco Mogu menu. <b>Expiration:</b> your choice, e.g. 90 days.</li>' +
+      '<li><b>Repository access:</b> Only select repositories → <b>coconoodles</b>.</li>' +
+      '<li><b>Permissions → Repository permissions → Contents:</b> Read and write.</li>' +
+      '<li>Click <b>Generate token</b>, copy it, and paste it below.</li></ol>' +
+      '<form id="gh-form" novalidate><div class="field"><label for="gh-token">GitHub token</label><input id="gh-token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></div>' +
+      '<p class="hint-text" style="margin:8px 0 0">The token stays only in this browser. Never share it, and log out of the dashboard on shared devices.</p>' +
+      '<p class="form-error" id="gh-err" hidden></p><div class="modal-actions"><button type="button" class="btn btn-outline" data-close>Cancel</button><button type="submit" class="btn">Connect</button></div></form>',
+      function (body) {
+        $('#gh-form', body).onsubmit = function (e) {
+          e.preventDefault();
+          var btn = $('button[type=submit]', body), err = $('#gh-err', body);
+          btn.disabled = true; btn.textContent = 'Checking…'; err.hidden = true;
+          CM.publisher.connect($('#gh-token', body).value).then(function () {
+            closeOverlay($('#modal')); renderView(); toast('GitHub connected. You can publish the menu now.');
+          }).catch(function (ex) {
+            err.textContent = ex && ex.message && ex.message !== 'Failed to fetch' ? ex.message : 'Could not reach GitHub. Check your internet and try again.';
+            err.hidden = false; btn.disabled = false; btn.textContent = 'Connect';
+          });
+        };
+      });
+  }
+  function publishFlow() {
+    var ch = S.menuChanges || [];
+    modal('Publish the menu',
+      '<p style="margin-top:0">This updates the menu for every customer on your website.</p>' +
+      (ch.length ? '<ul class="change-list">' + changeItems(ch) + '</ul>' : '') +
+      '<p class="hint-text" id="pub-step" aria-live="polite"></p><p class="form-error" id="pub-err" hidden></p>' +
+      '<div class="modal-actions"><button type="button" class="btn btn-outline" data-close>Cancel</button><button type="button" class="btn" id="pub-go">Publish now</button></div>',
+      function (body) {
+        $('#pub-go', body).onclick = function () {
+          var btn = this; btn.disabled = true; btn.textContent = 'Publishing…';
+          $('#pub-err', body).hidden = true;
+          CM.publisher.publish(function (t) { $('#pub-step', body).textContent = t; }).then(load).then(function () {
+            closeOverlay($('#modal')); renderView();
+            toast('Menu published! Customers will see it in about 1–2 minutes.');
+          }).catch(function (ex) {
+            var e = $('#pub-err', body);
+            e.textContent = ex && ex.message && ex.message !== 'Failed to fetch' ? ex.message : 'Could not reach GitHub. Check your internet and try again. Your changes are still saved here.';
+            e.hidden = false; btn.disabled = false; btn.textContent = 'Try again';
+          });
+        };
+      });
   }
 
   function productForm(id) {

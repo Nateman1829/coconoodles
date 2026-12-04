@@ -63,9 +63,10 @@
   }
 
   function loadMenu() {
-    return Promise.all([CM.api.listProducts(), CM.api.listCategories()]).then(function (r) {
-      state.products = r[0];
-      state.categories = r[1];
+    // Everyone sees the published menu (data/menu.json); admins publish changes to it.
+    return CM.api.getPublishedMenu().then(function (m) {
+      state.products = m.products.slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+      state.categories = m.categories;
       renderTabs();
       renderMenu();
     });

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-04T13:30:31.951Z",
+  "categories": [
+    "Coco Mogu",
+    "Fried Noodles"
+  ],
+  "products": [
+    {
+      "id": "p-cucumber-lemon",
+      "name": "Coco Mogu Cucumber Lemon",
+      "category": "Coco Mogu",
+      "price": 50,
+      "description": "Cool cucumber with a squeeze of lemon.",
+      "image": "images/menu/coco-cucumber-lemon.jpg",
+      "available": true,
+      "optionPreset": "drink",
+      "sort": 1
+    },
+    {
+      "id": "p-lychee",
+      "name": "Coco Mogu Lychee",
+      "category": "Coco Mogu",
+      "price": 50,
+      "description": "With real fresh lychee fruit.",
+      "image": "images/menu/coco-lychee.jpg",
+      "available": true,
+      "optionPreset": "drink",
+      "sort": 2
+    },
+    {
+      "id": "p-strawberry",
+      "name": "Coco Mogu Strawberry",
+      "category": "Coco Mogu",
+      "price": 50,
+      "description": "Sweet strawberry jam.",
+      "image": "images/menu/coco-strawberry.jpg",
+      "available": true,
+      "optionPreset": "drink",
+      "sort": 3
+    },
+    {
+      "id": "p-hk-noodles",
+      "name": "HK-Style Fried Noodles with Siomai",
+      "category": "Fried Noodles",
+      "price": 60,
+      "description": "Hong Kong-style fried noodles topped with fried siomai. With or without sauce.",
+      "image": "images/menu/hk-noodles-siomai.jpg",
+      "available": true,
+      "optionPreset": "noodles",
+      "sort": 4
+    }
+  ]
+}

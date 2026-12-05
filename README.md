@@ -116,3 +116,7 @@ Order statuses: `pending → confirmed → preparing → ready (Ready for Pickup
 - Menu items, prices and photos: use **Products** in the admin dashboard (saves in that browser), or change the default menu in `js/store.js` (`DEFAULT_PRODUCTS`) so it applies to everyone.
 - Phone number, email and Web3Forms key: `CONFIG` at the top of `js/store.js`.
 - Address and hours: the **Find us** section of `index.html`.
+
+## Updating files
+
+After changing any CSS or JS file, run `python3 tools/stamp.py`. It adds a new `?v=` stamp to the links in `index.html` and `admin.html`, so browsers load the new files instead of old saved copies.

@@ -66,7 +66,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--cream); font-size
 .side-brand img { width: 96px; height: 96px; border-radius: 50%; box-shadow: 0 0 0 4px var(--ink), 0 0 0 6px var(--cream); }
 .side-name { font-family: var(--display); font-weight: 800; font-size: 22px; line-height: 1.05; margin-top: 6px; }
 .side-name small { display: block; margin-top: 2px; font-family: var(--body); font-weight: 500; font-size: 13px; color: #B9C2B3; }
-.side-tag { padding: 3px 10px; border-radius: 999px; background: #E0A93B; color: var(--ink); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.side-tag { white-space: nowrap; padding: 3px 10px; border-radius: 999px; background: #E0A93B; color: var(--ink); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .side-nav { display: flex; flex-direction: column; gap: 4px; }
 .side-nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 12px; color: #DCE3D7; text-decoration: none; font-weight: 500; transition: background .15s; }
 .side-nav a:hover { background: rgba(251, 244, 230, .08); color: #fff; }

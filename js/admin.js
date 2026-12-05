@@ -52,6 +52,7 @@
   var VIEWS = {
     dashboard: { title: 'Dashboard', sub: 'Your business at a glance' },
     orders: { title: 'Orders', sub: 'Review, confirm and update customer orders' },
+    payments: { title: 'GCash payments', sub: 'Reference numbers and screenshots sent by customers' },
     products: { title: 'Products', sub: 'Manage the menu customers see' },
     accounting: { title: 'Accounting', sub: 'Sales, expenses and profit' },
     reports: { title: 'Reports', sub: 'Filter by date and export' }
@@ -62,7 +63,8 @@
     of: { status: 'all', q: '', date: 'all', pay: 'all', limit: 25 },
     pf: { cat: 'all', q: '' },
     acct: { range: '30', expCat: 'all', txLimit: 25, expLimit: 12 },
-    rep: { type: 'sales', preset: '30', from: null, to: null }
+    rep: { type: 'sales', preset: '30', from: null, to: null },
+    pay: { filter: 'new', list: null, error: '' }
   };
   function readPref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function writePref(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -78,7 +80,104 @@
       var pending = S.orders.filter(function (o) { return o.status === 'pending'; }).length;
       var badge = $('#pending-badge');
       badge.hidden = !pending; badge.textContent = pending;
+      refreshPayments();
     }); });
+  }
+
+  // ---------------- GCash payments (Supabase) ----------------
+  function setPayBadge() {
+    var n = (S.pay.list || []).filter(function (p) { return p.status === 'new'; }).length;
+    var b = $('#pay-badge'); b.hidden = !n; b.textContent = n;
+  }
+  function refreshPayments() {
+    if (!CM.cloud.enabled() || !CM.cloud.session()) return Promise.resolve();
+    return CM.cloud.listPayments().then(function (list) { S.pay.list = list; S.pay.error = ''; setPayBadge(); })
+      .catch(function (e) {
+        S.pay.error = e.message || 'Could not load payments';
+        if (e.status === 401 || /not signed in|jwt|refresh/i.test(S.pay.error)) { CM.cloud.signOut(); setSession(null); showLogin('Please sign in again.'); }
+      });
+  }
+  function payStatusPill(st) {
+    var map = { 'new': ['st-pending', 'New'], verified: ['st-completed', 'Verified'], rejected: ['st-cancelled', 'Rejected'] };
+    var m = map[st] || map['new'];
+    return '<span class="pill ' + m[0] + '">' + m[1] + '</span>';
+  }
+  function renderPayments() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) {
+      v.innerHTML = '<div class="panel"><div class="panel-head"><div><h2>Payment storage isn’t connected yet</h2>' +
+        '<p>Once your Supabase project is set up and connected, GCash reference numbers and screenshots from customers appear here.</p></div></div></div>';
+      return;
+    }
+    var list = S.pay.list || [];
+    var counts = { 'new': 0, verified: 0, rejected: 0 };
+    list.forEach(function (p) { counts[p.status] = (counts[p.status] || 0) + 1; });
+    var tabs = [['new', 'New'], ['verified', 'Verified'], ['rejected', 'Rejected'], ['all', 'All']];
+    var shown = list.filter(function (p) { return S.pay.filter === 'all' || p.status === S.pay.filter; });
+    v.innerHTML =
+      '<div class="toolbar panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">' +
+        '<div class="seg" role="group" aria-label="Payment status">' + tabs.map(function (t) {
+          var n = t[0] === 'all' ? list.length : (counts[t[0]] || 0);
+          return '<button type="button" class="' + (S.pay.filter === t[0] ? 'on' : '') + '" data-pfilter="' + t[0] + '">' + t[1] + '<span class="n">' + n + '</span></button>';
+        }).join('') + '</div>' +
+        '<button type="button" class="btn btn-outline btn-small" data-prefresh>Refresh</button>' +
+      '</div>' +
+      (S.pay.error ? '<p class="form-error" style="margin-top:14px">' + esc(S.pay.error) + '</p>' : '') +
+      '<p class="hint-text" style="margin:14px 2px">A reference number or screenshot is only what the customer says. Find the same reference number in your GCash app before you prepare the order.</p>' +
+      (shown.length ? '<div class="pay-list">' + shown.map(function (p) {
+        var local = S.orders.filter(function (o) { return o.id === p.order_id; })[0];
+        return '<article class="pay-card" data-pay="' + p.id + '">' +
+          (p.screenshot_path ? '<button type="button" class="pay-shot" data-shot="' + esc(p.screenshot_path) + '" aria-label="View screenshot for ' + esc(p.order_id) + '"><span class="pay-shot-loading">Loading…</span></button>'
+            : '<div class="pay-shot none">No screenshot</div>') +
+          '<div class="pay-info">' +
+            '<div class="pay-top"><b>' + esc(p.order_id) + '</b>' + payStatusPill(p.status) + '</div>' +
+            '<p class="pay-amount">' + peso(Number(p.amount) || 0) + '</p>' +
+            '<p><span class="k">Ref. no.</span> ' + (p.reference_no ? '<b class="mono">' + esc(p.reference_no) + '</b>' : '<span class="sub" style="display:inline">not given</span>') + '</p>' +
+            (p.gcash_name ? '<p><span class="k">GCash name</span> ' + esc(p.gcash_name) + '</p>' : '') +
+            '<p><span class="k">Customer</span> ' + esc(p.customer_name || '') + (p.customer_phone ? ' · <a href="tel:' + esc(String(p.customer_phone).replace(/\s/g, '')) + '">' + esc(p.customer_phone) + '</a>' : '') + '</p>' +
+            '<p class="sub">' + esc(fmt.dateTime ? fmt.dateTime(p.created_at) : new Date(p.created_at).toLocaleString('en-PH')) + '</p>' +
+            '<div class="pay-actions">' +
+              (p.status === 'new'
+                ? '<button type="button" class="btn btn-small" data-pset="verified">Mark verified</button><button type="button" class="btn btn-danger btn-small" data-pset="rejected">Reject</button>'
+                : '<button type="button" class="btn btn-outline btn-small" data-pset="new">Move back to New</button>') +
+              (local ? '<button type="button" class="link-btn" data-open-order="' + esc(local.id) + '">Open order</button>' : '') +
+            '</div>' +
+          '</div></article>';
+      }).join('') + '</div>'
+        : '<div class="panel"><p class="empty">' + (list.length ? 'Nothing here.' : 'No GCash payments sent yet. When a customer sends a reference number or screenshot, it shows up here.') + '</p></div>');
+
+    // load screenshot thumbnails
+    $$('.pay-shot[data-shot]', v).forEach(function (b) {
+      CM.cloud.imageUrl(b.dataset.shot).then(function (url) {
+        b.dataset.url = url; b.innerHTML = '<img src="' + esc(url) + '" alt="GCash screenshot">';
+      }).catch(function () { b.innerHTML = '<span class="pay-shot-loading">Couldn’t load</span>'; });
+    });
+    v.onclick = function (e) {
+      var f = e.target.closest('[data-pfilter]');
+      if (f) { S.pay.filter = f.dataset.pfilter; renderPayments(); return; }
+      if (e.target.closest('[data-prefresh]')) { refreshPayments().then(renderPayments).then(function () { toast('Payments updated'); }); return; }
+      var shot = e.target.closest('.pay-shot[data-url]');
+      if (shot) {
+        modal('Payment screenshot', '<img class="shot-full" src="' + esc(shot.dataset.url) + '" alt="GCash screenshot"><p style="margin-top:10px"><a href="' + esc(shot.dataset.url) + '" target="_blank" rel="noopener">Open full size</a></p>');
+        return;
+      }
+      var oo = e.target.closest('[data-open-order]');
+      if (oo) { openOrder(oo.dataset.openOrder); return; }
+      var set = e.target.closest('[data-pset]');
+      if (set) {
+        var card = set.closest('[data-pay]'), id = card.dataset.pay, st = set.dataset.pset;
+        var p = list.filter(function (x) { return String(x.id) === id; })[0];
+        set.disabled = true;
+        CM.cloud.setPaymentStatus(id, st).then(function () {
+          if (p) p.status = st;
+          var local = p && S.orders.filter(function (o) { return o.id === p.order_id; })[0];
+          return (local && st === 'verified' && local.payment.status !== 'paid') ? CM.api.setPaymentStatus(local.id, 'paid').then(load) : null;
+        }).then(function () {
+          setPayBadge(); renderPayments();
+          toast(st === 'verified' ? 'Marked as verified' : st === 'rejected' ? 'Marked as rejected' : 'Moved back to New');
+        }).catch(function (err) { set.disabled = false; toast('Could not update: ' + (err.message || 'try again')); });
+      }
+    };
   }
 
   // ---------------- Small UI helpers ----------------
@@ -869,7 +968,7 @@
     $('#view-sub').textContent = VIEWS[v].sub;
     $$('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === v); if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#view').onclick = null; $('#view').onchange = null;
-    ({ dashboard: renderDashboard, orders: renderOrders, products: renderProducts, accounting: renderAccounting, reports: renderReports })[v]();
+    ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, products: renderProducts, accounting: renderAccounting, reports: renderReports })[v]();
     document.title = VIEWS[v].title + ' · Admin · Coco Mogu';
   }
   function route() {
@@ -900,26 +999,40 @@
     $('#admin-chip').textContent = (session() || {}).user || 'admin';
     load().then(route);
   }
-  function showLogin() {
+  // With Supabase connected, the owner signs in with their real email and password.
+  // Without it, the old demo sign-in still works (not shown on screen).
+  var CLOUD_LOGIN = CM.cloud.enabled();
+  if (CLOUD_LOGIN) {
+    $('label[for="l-user"]').textContent = 'Email';
+    $('#l-user').type = 'email'; $('#l-user').autocomplete = 'email'; $('#l-user').setAttribute('inputmode', 'email');
+  }
+  function showLogin(msg) {
     $('#app').hidden = true;
     $('#login-screen').hidden = false;
+    var err = $('#login-error');
+    if (msg) { err.textContent = msg; err.hidden = false; }
     setTimeout(function () { $('#l-user').focus(); }, 50);
   }
   $('#login-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var u = $('#l-user').value.trim(), p = $('#l-pass').value;
-    var err = $('#login-error');
-    if (u === DEMO_USER && p === DEMO_PASS) {
-      err.hidden = true;
-      setSession({ user: u, at: new Date().toISOString() });
-      $('#l-pass').value = '';
-      startApp();
-    } else {
-      err.textContent = 'Wrong username or password.';
-      err.hidden = false;
+    var err = $('#login-error'), btn = $('#login-form button[type=submit]');
+    function ok(name) { err.hidden = true; setSession({ user: name, at: new Date().toISOString() }); $('#l-pass').value = ''; startApp(); }
+    if (!CLOUD_LOGIN) {
+      if (u === DEMO_USER && p === DEMO_PASS) ok(u);
+      else { err.textContent = 'Wrong username or password.'; err.hidden = false; }
+      return;
     }
+    if (!u || !p) { err.textContent = 'Enter your email and password.'; err.hidden = false; return; }
+    btn.disabled = true; btn.textContent = 'Signing in…';
+    CM.cloud.signIn(u, p).then(function (s) { ok(s.email || u); })
+      .catch(function (e2) {
+        err.textContent = (e2.status === 400 || /invalid/i.test(e2.message || '')) ? 'Wrong email or password.' : 'Could not sign in. Check your internet and try again.';
+        err.hidden = false;
+      })
+      .then(function () { btn.disabled = false; btn.textContent = 'Sign in'; });
   });
-  $('#logout').addEventListener('click', function () { setSession(null); location.hash = ''; showLogin(); });
+  $('#logout').addEventListener('click', function () { CM.cloud.signOut(); setSession(null); location.hash = ''; showLogin(); });
   window.addEventListener('hashchange', function () { if (!$('#app').hidden) route(); });
   // New website orders placed in another tab of this browser appear live
   window.addEventListener('storage', function (e) {
@@ -930,5 +1043,7 @@
     }
   });
 
-  if (session()) startApp(); else showLogin();
+  var signedIn = CLOUD_LOGIN ? !!CM.cloud.session() : !!session();
+  if (signedIn) { if (CLOUD_LOGIN && !session()) setSession({ user: CM.cloud.session().email || 'admin', at: new Date().toISOString() }); startApp(); }
+  else showLogin();
 })();

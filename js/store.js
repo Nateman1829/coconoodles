@@ -39,6 +39,9 @@
     // Store hours in Philippine time (24-hour clock)
     hours: { open: 10, close: 18 },
     delivery: { fee: 0, area: 'Barangay 172 and nearby streets' },
+    // Supabase: private storage for GCash payments and screenshots.
+    // url looks like https://xxxx.supabase.co, key starts with sb_publishable_ (safe to publish).
+    supabase: { url: '', key: '', bucket: 'gcash-proofs', table: 'gcash_payments' },
     // Where the live menu is published (GitHub Pages repository)
     github: { owner: 'Nateman1829', repo: 'coconoodles', branch: 'main', menuPath: 'data/menu.json', imageDir: 'images/menu' }
   };
@@ -50,6 +53,7 @@
     expenses: 'cm.v1.expenses',
     cart: 'cm.v1.cart',
     demoCleared: 'cm.v1.demoCleared',
+    cloudSession: 'cm.v1.cloudSession',
     menuDirty: 'cm.v1.menuDirty',
     githubToken: 'cm.v1.githubToken'
   };
@@ -544,27 +548,128 @@
   }
 
   // Customer sends their GCash reference number after paying
-  function emailPaymentRef(o, ref, gname) {
+  function emailPaymentRef(o, ref, gname, screenshotNote) {
     return fetch(CONFIG.web3formsUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({
         access_key: CONFIG.web3formsKey,
-        subject: 'GCash payment for ' + o.id + ' – Ref ' + ref + ' (₱' + o.total + ')',
+        subject: 'GCash payment for ' + o.id + (ref ? ' – Ref ' + ref : ' – screenshot') + ' (₱' + o.total + ')',
         from_name: 'Coco Mogu website',
         'Order ID': o.id,
         Name: o.customer.name,
         Contact: o.customer.phone,
         'Amount due': '₱' + o.total,
-        'GCash reference no.': ref,
+        'GCash reference no.': ref || '(not given)',
         'Name on GCash': gname || '(not given)',
-        Reminder: 'Check that ₱' + o.total + ' with reference ' + ref + ' is in your GCash app before preparing the order. Then mark it paid in the dashboard.'
+        Screenshot: screenshotNote || 'None',
+        Reminder: 'Check that ₱' + o.total + (ref ? ' with reference ' + ref : '') + ' is in your GCash app before preparing the order. Then mark it paid in the dashboard.'
       })
     }).then(function (res) {
       return res.json().then(function (data) {
         if (!res.ok || !data || data.success === false || data.success === 'false') throw new Error((data && data.message) || 'Not sent');
         return true;
       });
+    });
+  }
+
+
+  // ---------- Cloud (Supabase) — GCash payments and screenshots ----------
+  // Customers can only ADD a payment or screenshot. Only the owner, signed in
+  // with the Supabase admin account, can see them (enforced by Supabase rules).
+  var CLOUD_SESSION_KEY = 'cm.v1.cloudSession';
+  var cloud = {
+    enabled: function () { return !!(CONFIG.supabase.url && CONFIG.supabase.key); },
+    base: function () { return CONFIG.supabase.url.replace(/\/+$/, ''); },
+    headers: function (token, extra) {
+      var h = { apikey: CONFIG.supabase.key };
+      if (token) h.Authorization = 'Bearer ' + token;
+      else if (/^eyJ/.test(CONFIG.supabase.key)) h.Authorization = 'Bearer ' + CONFIG.supabase.key; // legacy anon key
+      for (var k in (extra || {})) h[k] = extra[k];
+      return h;
+    },
+    fail: function (res) {
+      return res.text().then(function (t) {
+        var m = ''; try { var j = JSON.parse(t); m = j.msg || j.message || j.error_description || j.error || ''; } catch (e) { m = t; }
+        var err = new Error(m || ('Error ' + res.status)); err.status = res.status; throw err;
+      });
+    },
+    // customer side
+    uploadProof: function (orderId, blob) {
+      var path = String(orderId).replace(/[^A-Za-z0-9-]/g, '') + '/' + Date.now().toString(36) + '.jpg';
+      return fetch(cloud.base() + '/storage/v1/object/' + CONFIG.supabase.bucket + '/' + path, {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': blob.type || 'image/jpeg', 'x-upsert': 'false' }), body: blob
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return path; });
+    },
+    addPayment: function (row) {
+      return fetch(cloud.base() + '/rest/v1/' + CONFIG.supabase.table, {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(row)
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
+    },
+    // owner side
+    session: function () { return read(CLOUD_SESSION_KEY, null); },
+    saveSession: function (d) {
+      var s = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, email: (d.user && d.user.email) || (cloud.session() || {}).email || '' };
+      write(KEYS.cloudSession, s); return s;
+    },
+    signIn: function (email, password) {
+      return fetch(cloud.base() + '/auth/v1/token?grant_type=password', {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': 'application/json' }), body: JSON.stringify({ email: email, password: password })
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); }).then(cloud.saveSession);
+    },
+    token: function () {
+      var s = cloud.session();
+      if (!s) return Promise.reject(new Error('Not signed in'));
+      if (s.expires_at - Date.now() > 60000) return Promise.resolve(s.access_token);
+      return fetch(cloud.base() + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': 'application/json' }), body: JSON.stringify({ refresh_token: s.refresh_token })
+      }).then(function (res) {
+        if (!res.ok) { cloud.signOut(); return cloud.fail(res); }
+        return res.json();
+      }).then(function (d) { return cloud.saveSession(d).access_token; });
+    },
+    signOut: function () {
+      var s = cloud.session();
+      try { localStorage.removeItem(KEYS.cloudSession); } catch (e) {}
+      if (s && cloud.enabled()) fetch(cloud.base() + '/auth/v1/logout', { method: 'POST', headers: cloud.headers(s.access_token) }).catch(function () {});
+    },
+    listPayments: function () {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/rest/v1/' + CONFIG.supabase.table + '?select=*&order=created_at.desc&limit=300', { headers: cloud.headers(t) });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); });
+    },
+    setPaymentStatus: function (id, status) {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/rest/v1/' + CONFIG.supabase.table + '?id=eq.' + encodeURIComponent(id), {
+          method: 'PATCH', headers: cloud.headers(t, { 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ status: status })
+        });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
+    },
+    imageUrl: function (path) {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/storage/v1/object/sign/' + CONFIG.supabase.bucket + '/' + path, {
+          method: 'POST', headers: cloud.headers(t, { 'Content-Type': 'application/json' }), body: JSON.stringify({ expiresIn: 3600 })
+        });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); })
+        .then(function (d) { var u = d.signedURL || d.signedUrl || ''; return /^https?:/.test(u) ? u : cloud.base() + '/storage/v1' + u; });
+    }
+  };
+
+  // Shrink a photo before upload (phone screenshots can be several MB)
+  function compressImage(file, maxSide, quality) {
+    maxSide = maxSide || 1400; quality = quality || 0.82;
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? resolve(b) : reject(new Error('Could not read the image')); }, 'image/jpeg', quality);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read the image')); };
+      img.src = url;
     });
   }
 
@@ -594,6 +699,8 @@
     publisher: publisher,
     emailOrder: emailOrder,
     emailPaymentRef: emailPaymentRef,
+    cloud: cloud,
+    compressImage: compressImage,
     orderMessage: orderMessage,
     optionPresets: OPTION_PRESETS,
     optionsText: optionsText,

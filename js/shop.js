@@ -328,7 +328,7 @@
         var gc = $('#d-gcash');
         gc.hidden = saved.payment.method !== 'gcash';
         state.lastOrder = saved;
-        $('#gcash-ref-form').reset(); $('#gcash-ref-form').hidden = false; $('#gcash-sent').hidden = true; $('#g-error').hidden = true;
+        $('#gcash-ref-form').reset(); clearShot(); $('#gcash-ref-form').hidden = false; $('#gcash-sent').hidden = true; $('#g-error').hidden = true;
         if (!gc.hidden) {
           $('#d-gcash-amount').textContent = fmt.peso(saved.total);
           $('#d-gcash-sms').href = 'sms:' + CM.config.phone.replace(/\s/g, '') + '?&body=' + encodeURIComponent('Order ' + saved.id + ' GCash payment ' + fmt.peso(saved.total) + '. Reference no.: ');
@@ -371,6 +371,26 @@
   renderOpenStatus();
   setInterval(renderOpenStatus, 60000);
 
+  // ---- GCash payment details: reference number and/or screenshot ----
+  var shotFile = null;
+  var cloudOn = CM.cloud.enabled();
+  $('#g-shot-field').hidden = !cloudOn;
+  if (cloudOn) $('#gcash-alt-text').textContent = 'Trouble sending? ';
+  function clearShot() {
+    shotFile = null; $('#g-shot').value = '';
+    $('#g-shot-preview').hidden = true; $('#g-shot-pick').hidden = false;
+    var img = $('#g-shot-img'); if (img.src) { URL.revokeObjectURL(img.src); img.removeAttribute('src'); }
+  }
+  $('#g-shot').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { $('#g-error').textContent = 'Please choose a photo or screenshot.'; $('#g-error').hidden = false; this.value = ''; return; }
+    shotFile = f; $('#g-error').hidden = true; $('#g-ref').removeAttribute('aria-invalid');
+    $('#g-shot-img').src = URL.createObjectURL(f);
+    $('#g-shot-preview').hidden = false; $('#g-shot-pick').hidden = true;
+  });
+  $('#g-shot-remove').addEventListener('click', clearShot);
+
   $('#gcash-ref-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var o = state.lastOrder; if (!o) return;
@@ -378,23 +398,41 @@
     var ref = input.value.replace(/[\s-]/g, '');
     var gname = $('#g-name').value.trim();
     input.removeAttribute('aria-invalid');
-    if (!/^\d{8,20}$/.test(ref)) {
-      err.textContent = 'Please enter the reference number from your GCash receipt (numbers only).';
-      err.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus();
-      return;
+    function fail(msg) { err.textContent = msg; err.hidden = false; }
+    if (!ref && !shotFile) {
+      input.setAttribute('aria-invalid', 'true');
+      return fail(cloudOn ? 'Please enter your GCash reference number or add a screenshot.' : 'Please enter the reference number from your GCash receipt.');
     }
+    if (ref && !/^\d{8,20}$/.test(ref)) { input.setAttribute('aria-invalid', 'true'); input.focus(); return fail('The reference number should be numbers only. Please check your GCash receipt.'); }
     err.hidden = true; btn.disabled = true; btn.textContent = 'Sending…';
-    CM.emailPaymentRef(o, ref, gname)
-      .then(function () { return CM.api.setPaymentReference(o.id, ref, gname); })
+
+    var savedToCloud = false;
+    var cloudStep = !cloudOn ? Promise.resolve(null) :
+      (shotFile ? CM.compressImage(shotFile).then(function (blob) { return CM.cloud.uploadProof(o.id, blob); }) : Promise.resolve(null))
+        .then(function (path) {
+          return CM.cloud.addPayment({
+            order_id: o.id, customer_name: o.customer.name, customer_phone: o.customer.phone,
+            amount: o.total, reference_no: ref || null, gcash_name: gname || null, screenshot_path: path
+          }).then(function () { savedToCloud = true; return path; });
+        });
+
+    cloudStep
+      .then(function (path) {
+        // Email alert (best effort once it's saved in the dashboard)
+        var note = path ? 'Saved in your admin dashboard → Payments' : 'None';
+        return CM.emailPaymentRef(o, ref, gname, note).catch(function (e2) { if (!savedToCloud) throw e2; });
+      })
+      .then(function () { return CM.api.setPaymentReference(o.id, ref || '(screenshot)', gname); })
       .then(function () {
-        $('#g-sent-ref').textContent = ref;
+        $('#g-sent-text').textContent = (ref ? 'Ref. ' + ref + (shotFile ? ' and your screenshot' : '') : 'Your screenshot') + ' reached us. We’ll check your GCash payment and confirm your order.';
         $('#gcash-ref-form').hidden = true; $('#gcash-sent').hidden = false;
       })
-      .catch(function () {
-        err.textContent = 'Sorry, we couldn’t send it. Check your internet and try again, or text it to us at ' + CM.config.phone + '.';
-        err.hidden = false;
+      .catch(function (e3) {
+        var tooBig = e3 && (e3.status === 413 || /size|large/i.test(e3.message || ''));
+        fail(tooBig ? 'That screenshot is too large. Please try a smaller one.'
+          : 'Sorry, we couldn’t send it. Check your internet and try again, or text it to us at ' + CM.config.phone + '.');
       })
-      .then(function () { btn.disabled = false; btn.textContent = 'Send reference number'; });
+      .then(function () { btn.disabled = false; btn.textContent = 'Send payment details'; });
   });
   $('#g-ref').addEventListener('input', function () { this.removeAttribute('aria-invalid'); });
 

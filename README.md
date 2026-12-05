@@ -31,8 +31,7 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 5. The order is **emailed to natejoaquinaguisanda@gmail.com** (Web3Forms) and saved in that browser.
 
 **Admin**
-- Sign in at `admin.html` with the demo login: **admin / cocomogu**.
-- **This login is a demonstration only.** Anyone who reads the code can find it. Real sign-in and admin-only access must be built in the backend.
+- Sign in at `admin.html`. Once Supabase is connected (below), you sign in with your real Supabase admin email and password. Until then, the old demo login (admin / cocomogu) still works but isn't shown on screen; anyone who reads the code can find it.
 - Orders placed in the same browser appear in the dashboard. Orders from other customers' phones arrive by **email** until the backend exists.
 - Product changes (price, photo, availability, new items) are a **draft** until you press **Publish to website** — see below.
 
@@ -50,6 +49,16 @@ These settings are at the top of `js/store.js` in `CONFIG`:
 - `hours: { open: 10, close: 18 }`: opening hours in Philippine time (24-hour clock). The site shows "Open now" or "Closed now". Orders placed while closed are still accepted, but they're labeled for the next opening, and the email subject starts with "[FOR 10 AM …]".
 - `gcashNumber`: shown to GCash customers after they order. They can type their GCash reference number on the confirmation screen, and it's emailed to you (subject "GCash payment for CM-… – Ref …"). They can also text you a screenshot. Always check your GCash app before preparing the order.
 - `delivery`: delivery is free in Barangay 172 and nearby streets. If you change the fee or area, also update the text in `index.html`.
+
+## GCash payments and screenshots (Supabase)
+
+After paying, GCash customers can send their reference number, a screenshot, or both from the "Order placed" screen. These are saved in a private Supabase project and appear in the admin under **GCash payments**. You also get a short email alert.
+
+- Settings are at the top of `js/store.js`, in `CONFIG.supabase` (`url` and the `sb_publishable_…` key). The publishable key is meant to be public; never put the secret key in this code.
+- Supabase's own rules (row-level security) let customers only *add* payments and screenshots. Only the owner account (natejoaquinaguisanda@gmail.com) can see them.
+- Turn off "Allow new users to sign up" in Supabase Authentication, so no one else can create an account.
+- On the free plan, Supabase pauses a project after a week with no activity and emails a warning first. Opening the GCash payments page counts as activity.
+- A reference number or screenshot is only the customer's claim. Always find the same reference number in your GCash app before you prepare the order.
 
 ## Adding menu items (admin only)
 

@@ -328,5 +328,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .gcash-title { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--green); margin-bottom: 6px !important; }
 .gcash-number { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 2px 0 8px !important; font-family: var(--display); font-size: 26px; font-weight: 800; letter-spacing: .01em; }
 .gcash-number .link-btn { font-family: var(--body); font-size: 14px; }
-.gcash-small { font-size: 14px; color: var(--muted); margin-bottom: 12px !important; }
+.gcash-small { font-size: 14px; color: var(--muted); margin-bottom: 4px !important; }
+.gcash-pay .field { margin-top: 10px; }
+.gcash-pay .field label { font-size: 14px; margin-bottom: 4px; }
+.gcash-pay .field input { min-height: 44px; padding: 10px 12px; }
+.gcash-pay .btn { margin-top: 12px; }
+.gcash-pay form[hidden], .gcash-sent[hidden] { display: none; }
+.gcash-sent { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: var(--green-soft); }
+.gcash-sent-title { font-weight: 700; color: var(--green-dark); margin-bottom: 2px !important; }
+.gcash-alt { margin-top: 12px !important; font-size: 14px; color: var(--muted); text-align: center; }
+.gcash-alt a { color: var(--green); font-weight: 600; }
 #r-delivery-row[hidden] { display: none; }

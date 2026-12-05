@@ -326,6 +326,7 @@
         return '<div class="d-item"><img src="' + esc(i.image) + '" alt=""><div><b>' + i.qty + ' × ' + esc(i.name) + '</b><small>' + esc(i.optionsText || '') + '</small><small>' + peso(i.price) + ' each</small></div><b>' + peso(i.lineTotal) + '</b></div>';
       }).join('') + '</div><div class="d-total"><span>Total</span><span>' + peso(o.total) + '</span></div></div>' +
       '<div class="d-sec"><h3>Payment</h3><p>' + esc(CM.paymentLabel(o.payment.method)) + ' · <span class="pay-' + o.payment.status + '">' + (o.payment.status === 'paid' ? 'Paid' : 'Unpaid') + '</span></p>' +
+      (o.payment.reference ? '<p style="margin-top:4px"><b>GCash ref.:</b> ' + esc(o.payment.reference) + (o.payment.senderName ? ' · from ' + esc(o.payment.senderName) : '') + '</p>' : '') +
       (o.payment.method === 'gcash' ? '<p class="sub" style="color:var(--muted);font-size:13px;margin-top:4px">Online GCash payment and verification will connect here once the backend is ready.</p>' : '') + '</div>' +
       '<div class="d-sec"><h3>Status history</h3><ol class="timeline">' + (o.history || []).map(function (h) {
         return '<li><span>' + esc(CM.statusLabel(h.status, o.fulfillment.type)) + '</span><span>' + fmt.dateTime(h.at) + '</span></li>';

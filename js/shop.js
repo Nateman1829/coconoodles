@@ -327,6 +327,8 @@
           (saved.payment.method === 'gcash' ? '' : ' Please prepare cash for ' + (saved.fulfillment.type === 'delivery' ? 'delivery.' : 'pickup.'));
         var gc = $('#d-gcash');
         gc.hidden = saved.payment.method !== 'gcash';
+        state.lastOrder = saved;
+        $('#gcash-ref-form').reset(); $('#gcash-ref-form').hidden = false; $('#gcash-sent').hidden = true; $('#g-error').hidden = true;
         if (!gc.hidden) {
           $('#d-gcash-amount').textContent = fmt.peso(saved.total);
           $('#d-gcash-sms').href = 'sms:' + CM.config.phone.replace(/\s/g, '') + '?&body=' + encodeURIComponent('Order ' + saved.id + ' GCash payment ' + fmt.peso(saved.total) + '. Reference no.: ');
@@ -368,6 +370,33 @@
   }
   renderOpenStatus();
   setInterval(renderOpenStatus, 60000);
+
+  $('#gcash-ref-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var o = state.lastOrder; if (!o) return;
+    var input = $('#g-ref'), err = $('#g-error'), btn = $('#g-send');
+    var ref = input.value.replace(/[\s-]/g, '');
+    var gname = $('#g-name').value.trim();
+    input.removeAttribute('aria-invalid');
+    if (!/^\d{8,20}$/.test(ref)) {
+      err.textContent = 'Please enter the reference number from your GCash receipt (numbers only).';
+      err.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus();
+      return;
+    }
+    err.hidden = true; btn.disabled = true; btn.textContent = 'Sending…';
+    CM.emailPaymentRef(o, ref, gname)
+      .then(function () { return CM.api.setPaymentReference(o.id, ref, gname); })
+      .then(function () {
+        $('#g-sent-ref').textContent = ref;
+        $('#gcash-ref-form').hidden = true; $('#gcash-sent').hidden = false;
+      })
+      .catch(function () {
+        err.textContent = 'Sorry, we couldn’t send it. Check your internet and try again, or text it to us at ' + CM.config.phone + '.';
+        err.hidden = false;
+      })
+      .then(function () { btn.disabled = false; btn.textContent = 'Send reference number'; });
+  });
+  $('#g-ref').addEventListener('input', function () { this.removeAttribute('aria-invalid'); });
 
   $('#d-gcash-copy').addEventListener('click', function () {
     var num = CM.config.gcashNumber.replace(/\s/g, ''), btn = this;

@@ -320,6 +320,16 @@
       write(KEYS.orders, list);
       return later(o);
     },
+    setPaymentReference: function (id, ref, gname) {
+      var list = read(KEYS.orders, []);
+      var o = list.filter(function (x) { return x.id === id; })[0];
+      if (!o) return later(null);
+      o.payment.reference = ref;
+      if (gname) o.payment.senderName = gname;
+      o.payment.referenceAt = new Date().toISOString();
+      write(KEYS.orders, list);
+      return later(o);
+    },
     setPaymentStatus: function (id, payStatus) {
       var list = read(KEYS.orders, []);
       var o = list.filter(function (x) { return x.id === id; })[0];
@@ -533,6 +543,31 @@
     });
   }
 
+  // Customer sends their GCash reference number after paying
+  function emailPaymentRef(o, ref, gname) {
+    return fetch(CONFIG.web3formsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        access_key: CONFIG.web3formsKey,
+        subject: 'GCash payment for ' + o.id + ' – Ref ' + ref + ' (₱' + o.total + ')',
+        from_name: 'Coco Mogu website',
+        'Order ID': o.id,
+        Name: o.customer.name,
+        Contact: o.customer.phone,
+        'Amount due': '₱' + o.total,
+        'GCash reference no.': ref,
+        'Name on GCash': gname || '(not given)',
+        Reminder: 'Check that ₱' + o.total + ' with reference ' + ref + ' is in your GCash app before preparing the order. Then mark it paid in the dashboard.'
+      })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok || !data || data.success === false || data.success === 'false') throw new Error((data && data.message) || 'Not sent');
+        return true;
+      });
+    });
+  }
+
   // ---------- Formatting ----------
   var format = {
     peso: function (n) {
@@ -558,6 +593,7 @@
     payments: payments,
     publisher: publisher,
     emailOrder: emailOrder,
+    emailPaymentRef: emailPaymentRef,
     orderMessage: orderMessage,
     optionPresets: OPTION_PRESETS,
     optionsText: optionsText,

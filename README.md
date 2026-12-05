@@ -48,7 +48,7 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 These settings are at the top of `js/store.js` in `CONFIG`:
 
 - `hours: { open: 10, close: 18 }`: opening hours in Philippine time (24-hour clock). The site shows "Open now" or "Closed now". Orders placed while closed are still accepted, but they're labeled for the next opening, and the email subject starts with "[FOR 10 AM …]".
-- `gcashNumber`: shown to GCash customers after they order, with a button to text you the reference number. Always check your GCash app before preparing the order.
+- `gcashNumber`: shown to GCash customers after they order. They can type their GCash reference number on the confirmation screen, and it's emailed to you (subject "GCash payment for CM-… – Ref …"). They can also text you a screenshot. Always check your GCash app before preparing the order.
 - `delivery`: delivery is free in Barangay 172 and nearby streets. If you change the fee or area, also update the text in `index.html`.
 
 ## Adding menu items (admin only)

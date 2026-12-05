@@ -241,8 +241,24 @@
             <p class="gcash-title">Pay with GCash</p>
             <p>Send <b id="d-gcash-amount">₱0</b> to</p>
             <p class="gcash-number">0994 040 1443 <button type="button" class="link-btn" id="d-gcash-copy">Copy number</button></p>
-            <p class="gcash-small">Then text us the reference number so we can match your payment.</p>
-            <a class="btn btn-outline btn-block" id="d-gcash-sms" href="#">Text the reference number</a>
+            <form id="gcash-ref-form" novalidate>
+              <p class="gcash-small">After paying, enter the reference number from your GCash receipt so we can match your payment.</p>
+              <div class="field">
+                <label for="g-ref">GCash reference no.</label>
+                <input id="g-ref" name="ref" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1234 567 890123" required>
+              </div>
+              <div class="field">
+                <label for="g-name">Name on your GCash <span class="optional">(optional)</span></label>
+                <input id="g-name" name="gname" type="text" autocomplete="name" placeholder="e.g. Juan D.">
+              </div>
+              <p class="form-error" id="g-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-block" id="g-send">Send reference number</button>
+            </form>
+            <div class="gcash-sent" id="gcash-sent" hidden>
+              <p class="gcash-sent-title">✓ Reference number sent</p>
+              <p class="gcash-small">Ref. <b id="g-sent-ref"></b>. We’ll check your GCash payment and confirm your order.</p>
+            </div>
+            <p class="gcash-alt">Prefer to send a screenshot? <a id="d-gcash-sms" href="#">Text it to us</a></p>
           </div>
           <button type="button" class="btn" id="order-again">Back to menu</button>
           <p class="done-note">Want to order again? Refresh this page, or tap Back to menu.</p>

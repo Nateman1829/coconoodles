@@ -404,7 +404,10 @@
       if (cur.ok && cur.data && cur.data.sha) body.sha = cur.data.sha;
       return gh('/contents/' + path, { method: 'PUT', body: body });
     }).then(function (r) {
-      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'GitHub refused the change. The token may be expired or missing "Contents: Read and write".' : 'GitHub error ' + r.status + (r.data && r.data.message ? ': ' + r.data.message : ''));
+      var why = r.data && r.data.message ? ' (GitHub says: ' + r.data.message + ')' : '';
+      if (r.status === 401) throw new Error('GitHub did not accept the token. It may have expired. Make a new token, then Disconnect and Connect GitHub again.' + why);
+      if (r.status === 403 || r.status === 404) throw new Error('The token can read the website but not change it. On GitHub, edit the token and set Contents to "Read and write", then try again.' + why);
+      if (!r.ok) throw new Error('GitHub error ' + r.status + why);
       return r.data;
     });
   }

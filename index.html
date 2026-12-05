@@ -53,6 +53,7 @@
             <a class="btn" href="#menu">Order now</a>
             <a class="btn btn-outline" href="#how">How it works</a>
           </div>
+          <p class="open-status" data-open-status aria-live="polite"></p>
         </div>
       </div>
     </section>
@@ -68,12 +69,12 @@
         <li>
           <span class="step-no">02</span>
           <h3>Check out</h3>
-          <p>Enter your name and number, then choose pickup at our stall in Barangay 172 or delivery nearby.</p>
+          <p>Enter your name and number, then choose pickup at our stall or free delivery in Barangay 172 and nearby streets.</p>
         </li>
         <li>
           <span class="step-no">03</span>
           <h3>Pay your way</h3>
-          <p>Choose GCash or cash on delivery. We contact you to confirm your order.</p>
+          <p>Send the total to GCash 0994 040 1443 after ordering, or pay cash. We contact you to confirm your order.</p>
         </li>
       </ol>
     </section>
@@ -82,9 +83,10 @@
       <h2>Find us</h2>
       <dl class="details">
         <div><dt>Address</dt><dd>38 Sapphire - Franville V Street, Barangay 172, Caloocan City</dd></div>
-        <div><dt>Open</dt><dd>10:00 AM to 6:00 PM</dd></div>
+        <div><dt>Open</dt><dd>10:00 AM to 6:00 PM<span class="open-status small" data-open-status></span></dd></div>
+        <div><dt>Delivery</dt><dd>Free in Barangay 172 and nearby streets</dd></div>
         <div><dt>Call or text</dt><dd><a href="tel:09940401443">0994 040 1443</a></dd></div>
-        <div><dt>Payment</dt><dd>GCash or cash on delivery</dd></div>
+        <div><dt>Payment</dt><dd>GCash 0994 040 1443 or cash</dd></div>
       </dl>
     </section>
 
@@ -155,6 +157,7 @@
       <!-- Step 1: details and payment -->
       <form class="checkout-body" id="checkout-form" data-step="1" novalidate>
         <div class="checkout-main">
+          <p class="closed-note" id="closed-note" hidden></p>
           <fieldset>
             <legend>Your details</legend>
             <div class="field-row">
@@ -173,11 +176,12 @@
             <legend>Pickup or delivery</legend>
             <div class="radio-cards">
               <label class="radio-card"><input type="radio" name="fulfillment" value="pickup" checked><span><b>Pickup</b><small>At our stall: 38 Sapphire - Franville V Street, Barangay 172</small></span></label>
-              <label class="radio-card"><input type="radio" name="fulfillment" value="delivery"><span><b>Delivery</b><small>We deliver nearby in Caloocan</small></span></label>
+              <label class="radio-card"><input type="radio" name="fulfillment" value="delivery"><span><b>Delivery</b><small>Free in Barangay 172 and nearby streets</small></span></label>
             </div>
             <div class="field" id="address-field" hidden>
               <label for="c-address">Delivery address</label>
               <input id="c-address" name="address" type="text" autocomplete="street-address" placeholder="House no., street, barangay">
+              <p class="field-hint">Free delivery within Barangay 172 and nearby streets. Farther away? Add it anyway and we’ll tell you if we can reach you.</p>
             </div>
             <div class="field">
               <label for="c-notes">Additional instructions <span class="optional">(optional)</span></label>
@@ -208,6 +212,10 @@
             <button type="button" class="link-btn" data-back>Edit details</button>
           </div>
           <div class="review-block">
+            <h3>When</h3>
+            <p id="r-when"></p>
+          </div>
+          <div class="review-block">
             <h3>Payment</h3>
             <p id="r-payment"></p>
           </div>
@@ -219,6 +227,7 @@
         <aside class="checkout-side">
           <h3>Total to pay</h3>
           <div class="sum-row"><span>Subtotal (<span data-cart-count>0</span> <span data-cart-word>items</span>)</span><b data-cart-total>₱0</b></div>
+          <div class="sum-row" id="r-delivery-row" hidden><span>Delivery fee</span><b>Free</b></div>
           <div class="sum-row sum-total"><span>Total</span><b data-cart-total>₱0</b></div>
           <p class="form-error" id="place-error" role="alert" hidden></p>
           <button type="button" class="btn btn-block" id="place-order">Place order</button>
@@ -233,6 +242,13 @@
           <h3>Order placed!</h3>
           <p class="done-id">Order ID: <b id="d-id"></b></p>
           <p id="d-text"></p>
+          <div class="gcash-pay" id="d-gcash" hidden>
+            <p class="gcash-title">Pay with GCash</p>
+            <p>Send <b id="d-gcash-amount">₱0</b> to</p>
+            <p class="gcash-number">0994 040 1443 <button type="button" class="link-btn" id="d-gcash-copy">Copy number</button></p>
+            <p class="gcash-small">Then text us the reference number so we can match your payment.</p>
+            <a class="btn btn-outline btn-block" id="d-gcash-sms" href="#">Text the reference number</a>
+          </div>
           <button type="button" class="btn" id="order-again">Back to menu</button>
           <p class="done-note">Want to order again? Refresh this page, or tap Back to menu.</p>
         </div>

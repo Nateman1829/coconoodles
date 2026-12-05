@@ -43,6 +43,14 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 - GCash is a payment choice at checkout, but **no QR code and no online payment yet**. Customers are told you will send payment details when you confirm.
 - The spot to connect it later is `CM.payments.start()` in `js/store.js`.
 
+## Store hours, delivery and GCash
+
+These settings are at the top of `js/store.js` in `CONFIG`:
+
+- `hours: { open: 10, close: 18 }`: opening hours in Philippine time (24-hour clock). The site shows "Open now" or "Closed now". Orders placed while closed are still accepted, but they're labeled for the next opening, and the email subject starts with "[FOR 10 AM …]".
+- `gcashNumber`: shown to GCash customers after they order, with a button to text you the reference number. Always check your GCash app before preparing the order.
+- `delivery`: delivery is free in Barangay 172 and nearby streets. If you change the fee or area, also update the text in `index.html`.
+
 ## Adding menu items (admin only)
 
 Only someone with **both** the admin login **and** a GitHub token for this repo can change the menu customers see. The token is the real lock — the demo login alone cannot publish anything.

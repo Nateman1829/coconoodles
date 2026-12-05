@@ -35,6 +35,10 @@
     web3formsKey: '9dc47679-23e3-4d6e-a96d-d63c253fdbb9',
     web3formsUrl: 'https://api.web3forms.com/submit',
     phone: '0994 040 1443',
+    gcashNumber: '0994 040 1443',
+    // Store hours in Philippine time (24-hour clock)
+    hours: { open: 10, close: 18 },
+    delivery: { fee: 0, area: 'Barangay 172 and nearby streets' },
     // Where the live menu is published (GitHub Pages repository)
     github: { owner: 'Nateman1829', repo: 'coconoodles', branch: 'main', menuPath: 'data/menu.json', imageDir: 'images/menu' }
   };
@@ -138,8 +142,8 @@
   // put the real GCash flow (QR / payment link + verification) inside
   // CM.payments.start() and set gcash.enabledOnline to true.
   var PAYMENT_METHODS = [
-    { id: 'gcash', label: 'GCash', description: 'We send GCash payment details when we confirm your order.', enabledOnline: false },
-    { id: 'cod', label: 'Cash on delivery / pickup', description: 'Pay in cash when you receive your order.', enabledOnline: false }
+    { id: 'gcash', label: 'GCash', description: 'After you order, send the total to GCash 0994 040 1443, then text us the reference number.', enabledOnline: false },
+    { id: 'cod', label: 'Cash on delivery / pickup', description: 'Pay in cash when you receive or pick up your order.', enabledOnline: false }
   ];
   function paymentLabel(id) {
     var m = PAYMENT_METHODS.filter(function (x) { return x.id === id; })[0];
@@ -449,6 +453,23 @@
   };
 
   // ---------- Notifications (email via Web3Forms) ----------
+  // ---------- Store hours (Philippine time, UTC+8) ----------
+  function manilaNow(d) {
+    d = d || new Date();
+    return new Date(d.getTime() + (8 * 60 + d.getTimezoneOffset()) * 60000);
+  }
+  function hourText(h) { return (h % 12 || 12) + ' ' + (h >= 12 ? 'PM' : 'AM'); }
+  var hours = {
+    text: hourText(CONFIG.hours.open) + ' to ' + hourText(CONFIG.hours.close),
+    status: function (d) {
+      var m = manilaNow(d), mins = m.getHours() * 60 + m.getMinutes();
+      var open = CONFIG.hours.open * 60, close = CONFIG.hours.close * 60;
+      if (mins >= open && mins < close) return { open: true, label: 'Open now', detail: 'until ' + hourText(CONFIG.hours.close) };
+      var when = hourText(CONFIG.hours.open) + (mins < open ? ' today' : ' tomorrow');
+      return { open: false, label: 'Closed now', detail: 'opens ' + when, opensAt: when };
+    }
+  };
+
   function orderMessage(o) {
     var lines = o.items.map(function (i) {
       return '- ' + i.qty + ' x ' + i.name + (i.optionsText ? ' (' + i.optionsText + ')' : '') + ' = ₱' + i.lineTotal;
@@ -457,8 +478,9 @@
       '', 'Items: ' + o.itemCount, 'Total: ₱' + o.total, '',
       'Name: ' + o.customer.name,
       'Contact: ' + o.customer.phone,
-      o.fulfillment.type === 'delivery' ? 'Delivery to: ' + o.fulfillment.address : 'For pickup',
-      'Payment: ' + paymentLabel(o.payment.method),
+      o.fulfillment.type === 'delivery' ? 'Delivery to: ' + o.fulfillment.address + ' (free delivery)' : 'For pickup',
+      o.scheduledFor ? 'When: ' + o.scheduledFor : '',
+      'Payment: ' + paymentLabel(o.payment.method) + (o.payment.method === 'gcash' ? ' (customer will send ₱' + o.total + ' to ' + CONFIG.gcashNumber + ' and text the reference number)' : ''),
       o.notes ? 'Instructions: ' + o.notes : ''
     ]).filter(function (x, i, a) { return x !== '' || (a[i - 1] !== '' && i > 0); }).join('\n');
   }
@@ -469,12 +491,13 @@
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({
         access_key: CONFIG.web3formsKey,
-        subject: 'New order ' + o.id + ' from ' + o.customer.name + ' (₱' + o.total + ')',
+        subject: (o.schedule === 'next-open' ? '[FOR ' + o.scheduledFor.replace(/^.*\(|\)$/g, '').toUpperCase() + '] ' : '') + 'New order ' + o.id + ' from ' + o.customer.name + ' (₱' + o.total + ')',
         from_name: 'Coco Mogu website',
         'Order ID': o.id,
         Name: o.customer.name,
         Contact: o.customer.phone,
         Fulfillment: o.fulfillment.type === 'delivery' ? 'Delivery: ' + o.fulfillment.address : 'Pickup',
+        When: o.scheduledFor || 'As soon as possible',
         Payment: paymentLabel(o.payment.method),
         Order: orderMessage(o),
         Total: '₱' + o.total
@@ -505,6 +528,7 @@
   };
 
   window.CM = {
+    hours: hours,
     config: CONFIG,
     api: api,
     cart: cart,

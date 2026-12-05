@@ -215,7 +215,7 @@
   function renderPayments() {
     $('#payment-methods').innerHTML = CM.payments.methods.map(function (m, i) {
       return '<label class="radio-card"><input type="radio" name="payment" value="' + m.id + '"' + (i === 0 ? ' checked' : '') + '>' +
-        '<span><b>' + esc(m.label) + (m.id === 'gcash' && !m.enabledOnline ? '<span class="soon">Online payment coming soon</span>' : '') + '</b>' +
+        '<span><b>' + esc(m.label) + '</b>' +
         '<small>' + esc(m.description) + '</small></span></label>';
     }).join('');
   }
@@ -249,6 +249,7 @@
     });
     var subtotal = items.reduce(function (s, i) { return s + i.lineTotal; }, 0);
     var d = new Date();
+    var st = CM.hours.status(d);
     return {
       id: 'CM-' + fmt.ymd(d).replace(/-/g, '').slice(2) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(),
       customer: { name: v.name, phone: v.phone },
@@ -258,12 +259,15 @@
       itemCount: items.reduce(function (s, i) { return s + i.qty; }, 0),
       subtotal: subtotal,
       total: subtotal,
-      payment: { method: v.payment, status: 'unpaid' }
+      payment: { method: v.payment, status: 'unpaid' },
+      schedule: st.open ? 'now' : 'next-open',
+      scheduledFor: st.open ? 'As soon as possible' : 'When we open (' + st.opensAt + ')'
     };
   }
 
   $('#go-checkout').addEventListener('click', function () {
     if (!CM.cart.count()) return;
+    renderOpenStatus();
     closeOverlay($('#cart-overlay'));
     setStep(1);
     setTimeout(function () { openOverlay($('#checkout-overlay')); }, 190);
@@ -293,6 +297,10 @@
       (v.notes ? '<br><span class="optional">Instructions: ' + esc(v.notes) + '</span>' : '');
     var m = CM.payments.methods.filter(function (x) { return x.id === v.payment; })[0];
     $('#r-payment').innerHTML = '<b>' + esc(m.label) + '</b><br><span class="optional">' + esc(m.description) + '</span>';
+    var st = CM.hours.status();
+    $('#r-when').innerHTML = st.open ? '<b>As soon as possible</b><br><span class="optional">We’re open until 6 PM.</span>'
+      : '<b>When we open, ' + esc(st.opensAt) + '</b><br><span class="optional">We’re closed now, so we’ll prepare your order when we open.</span>';
+    $('#r-delivery-row').hidden = v.fulfillment !== 'delivery';
     $('#place-error').hidden = true;
     setStep(2);
   });
@@ -315,7 +323,14 @@
       .then(function (saved) {
         $('#d-id').textContent = saved.id;
         $('#d-text').textContent = 'Salamat, ' + saved.customer.name.split(' ')[0] + '! We got your order (' + fmt.peso(saved.total) + ') and will contact you at ' +
-          saved.customer.phone + ' to confirm.' + (saved.payment.method === 'gcash' ? ' We will send the GCash payment details when we confirm.' : ' Please prepare cash for ' + (saved.fulfillment.type === 'delivery' ? 'delivery.' : 'pickup.'));
+          saved.customer.phone + ' to confirm.' + (saved.schedule === 'next-open' ? ' We’re closed now, so we’ll prepare it when we open (' + saved.scheduledFor.replace(/^.*\(|\)$/g, '') + ').' : '') +
+          (saved.payment.method === 'gcash' ? '' : ' Please prepare cash for ' + (saved.fulfillment.type === 'delivery' ? 'delivery.' : 'pickup.'));
+        var gc = $('#d-gcash');
+        gc.hidden = saved.payment.method !== 'gcash';
+        if (!gc.hidden) {
+          $('#d-gcash-amount').textContent = fmt.peso(saved.total);
+          $('#d-gcash-sms').href = 'sms:' + CM.config.phone.replace(/\s/g, '') + '?&body=' + encodeURIComponent('Order ' + saved.id + ' GCash payment ' + fmt.peso(saved.total) + '. Reference no.: ');
+        }
         CM.cart.clear();
         $('#checkout-form').reset();
         $('#address-field').hidden = true;
@@ -335,6 +350,29 @@
   $('#order-again').addEventListener('click', function () {
     closeOverlay($('#checkout-overlay'));
     setTimeout(function () { location.hash = 'menu'; }, 200);
+  });
+
+  // ---------------- Open / closed status ----------------
+  function renderOpenStatus() {
+    var st = CM.hours.status();
+    $$('[data-open-status]').forEach(function (el) {
+      el.classList.toggle('is-open', st.open);
+      el.classList.toggle('is-closed', !st.open);
+      el.innerHTML = '<span class="dot" aria-hidden="true"></span><b>' + st.label + '</b> · ' + st.detail;
+    });
+    var note = $('#closed-note');
+    if (note) {
+      note.hidden = st.open;
+      note.innerHTML = '<b>We’re closed right now.</b> You can still order. We’ll prepare it when we open, ' + st.opensAt + '.';
+    }
+  }
+  renderOpenStatus();
+  setInterval(renderOpenStatus, 60000);
+
+  $('#d-gcash-copy').addEventListener('click', function () {
+    var num = CM.config.gcashNumber.replace(/\s/g, ''), btn = this;
+    var done = function () { btn.textContent = 'Copied!'; setTimeout(function () { btn.textContent = 'Copy number'; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(num).then(done, done); else done();
   });
 
   // ---------------- Toast ----------------

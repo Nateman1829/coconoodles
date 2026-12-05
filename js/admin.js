@@ -320,6 +320,7 @@
       '<button type="button" class="btn btn-outline btn-small" data-pay>' + (o.payment.status === 'paid' ? 'Mark as unpaid' : 'Mark as paid') + '</button></div></div>' +
       '<div class="d-sec"><h3>Customer</h3><p><b>' + esc(o.customer.name) + '</b></p><p><a href="tel:' + esc(o.customer.phone.replace(/\s/g, '')) + '">' + esc(o.customer.phone) + '</a> · <a href="sms:' + esc(o.customer.phone.replace(/\s/g, '')) + '">Text</a></p></div>' +
       '<div class="d-sec"><h3>' + (o.fulfillment.type === 'delivery' ? 'Delivery' : 'Pickup') + '</h3><p>' + (o.fulfillment.type === 'delivery' ? esc(o.fulfillment.address) : 'Customer picks up at the stall') + '</p>' +
+      (o.schedule === 'next-open' ? '<p style="margin-top:6px"><b>When:</b> ' + esc(o.scheduledFor) + ' (ordered while closed)</p>' : '') +
       (o.notes ? '<p style="margin-top:6px"><b>Instructions:</b> ' + esc(o.notes) + '</p>' : '') + '</div>' +
       '<div class="d-sec"><h3>Items (' + o.itemCount + ')</h3><div class="d-items">' + o.items.map(function (i) {
         return '<div class="d-item"><img src="' + esc(i.image) + '" alt=""><div><b>' + i.qty + ' × ' + esc(i.name) + '</b><small>' + esc(i.optionsText || '') + '</small><small>' + peso(i.price) + ' each</small></div><b>' + peso(i.lineTotal) + '</b></div>';

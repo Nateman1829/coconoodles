@@ -180,8 +180,18 @@
   var published = null;
   function fetchPublished() {
     if (!window.fetch) return Promise.resolve(null);
-    return fetch(CONFIG.github.menuPath + '?v=' + Date.now(), { cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error('no menu'); return r.json(); })
+    // The admin (with a GitHub token) reads the menu straight from GitHub, so a publish
+    // shows up right away. Customers read the website copy, which updates in 1–2 minutes.
+    var fromGitHub = read(KEYS.githubToken, '')
+      ? gh('/contents/' + CONFIG.github.menuPath + '?ref=' + CONFIG.github.branch + '&t=' + Date.now()).then(function (r) {
+          if (!r.ok || !r.data || !r.data.content) throw new Error('no menu');
+          return JSON.parse(decodeURIComponent(escape(atob(r.data.content.replace(/\s/g, '')))));
+        })
+      : Promise.reject(new Error('no token'));
+    return fromGitHub.catch(function () {
+      return fetch(CONFIG.github.menuPath + '?v=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('no menu'); return r.json(); });
+    })
       .then(function (m) {
         if (!m || !Array.isArray(m.products)) throw new Error('bad menu');
         published = { categories: m.categories || DEFAULT_CATEGORIES.slice(), products: m.products, updatedAt: m.updatedAt || null };
@@ -391,6 +401,7 @@
     opts = opts || {};
     return fetch('https://api.github.com/repos/' + g.owner + '/' + g.repo + path, {
       method: opts.method || 'GET',
+      cache: 'no-store',
       headers: { 'Authorization': 'Bearer ' + (token || read(KEYS.githubToken, '')), 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
       body: opts.body ? JSON.stringify(opts.body) : undefined
     }).then(function (res) {
@@ -399,10 +410,17 @@
   }
   function putFile(path, base64, message) {
     var g = CONFIG.github;
-    return gh('/contents/' + path + '?ref=' + g.branch).then(function (cur) {
-      var body = { message: message, content: base64, branch: g.branch };
-      if (cur.ok && cur.data && cur.data.sha) body.sha = cur.data.sha;
-      return gh('/contents/' + path, { method: 'PUT', body: body });
+    function attempt() {
+      return gh('/contents/' + path + '?ref=' + g.branch + '&t=' + Date.now()).then(function (cur) {
+        var body = { message: message, content: base64, branch: g.branch };
+        if (cur.ok && cur.data && cur.data.sha) body.sha = cur.data.sha;
+        return gh('/contents/' + path, { method: 'PUT', body: body });
+      });
+    }
+    // 409 means the file changed since we read it (for example, a publish a moment ago).
+    // Read the latest version and try once more.
+    return attempt().then(function (r) {
+      return r.status === 409 ? attempt() : r;
     }).then(function (r) {
       var why = r.data && r.data.message ? ' (GitHub says: ' + r.data.message + ')' : '';
       if (r.status === 401) throw new Error('GitHub did not accept the token. It may have expired. Make a new token, then Disconnect and Connect GitHub again.' + why);

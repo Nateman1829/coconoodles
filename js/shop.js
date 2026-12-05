@@ -331,7 +331,6 @@
         $('#gcash-ref-form').reset(); clearShot(); $('#gcash-ref-form').hidden = false; $('#gcash-sent').hidden = true; $('#g-error').hidden = true;
         if (!gc.hidden) {
           $('#d-gcash-amount').textContent = fmt.peso(saved.total);
-          $('#d-gcash-sms').href = 'sms:' + CM.config.phone.replace(/\s/g, '') + '?&body=' + encodeURIComponent('Order ' + saved.id + ' GCash payment ' + fmt.peso(saved.total) + '. Reference no.: ');
         }
         CM.cart.clear();
         $('#checkout-form').reset();
@@ -375,7 +374,6 @@
   var shotFile = null;
   var cloudOn = CM.cloud.enabled();
   $('#g-shot-field').hidden = !cloudOn;
-  if (cloudOn) $('#gcash-alt-text').textContent = 'Trouble sending? ';
   function clearShot() {
     shotFile = null; $('#g-shot').value = '';
     $('#g-shot-preview').hidden = true; $('#g-shot-pick').hidden = false;

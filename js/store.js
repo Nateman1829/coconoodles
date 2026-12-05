@@ -114,7 +114,7 @@
       description: 'With real fresh lychee fruit.',
       image: 'images/menu/coco-lychee.jpg', available: true, optionPreset: 'drink', sort: 2 },
     { id: 'p-strawberry', name: 'Coco Mogu Strawberry', category: 'Coco Mogu', price: 50,
-      description: 'Sweet strawberry jam.',
+      description: 'With real strawberry fruit.',
       image: 'images/menu/coco-strawberry.jpg', available: true, optionPreset: 'drink', sort: 3 },
     { id: 'p-hk-noodles', name: 'HK-Style Fried Noodles with Siomai', category: 'Fried Noodles', price: 60,
       description: 'Hong Kong-style fried noodles topped with steamed siomai. With or without sauce.',
@@ -161,6 +161,7 @@
     saved.forEach(function (p) {
       if (p.description && p.description.indexOf('fried siomai') >= 0) { p.description = p.description.replace('fried siomai', 'steamed siomai'); changed = true; }
       if (p.image === 'images/menu/hk-noodles-siomai.jpg') { p.image = 'images/menu/hk-noodles-steamed-siomai.jpg'; changed = true; }
+      if (p.description === 'Sweet strawberry jam.') { p.description = 'With real strawberry fruit.'; changed = true; }
     });
     if (changed) write(KEYS.products, saved);
     if (!read(KEYS.categories, null)) write(KEYS.categories, DEFAULT_CATEGORIES.slice());

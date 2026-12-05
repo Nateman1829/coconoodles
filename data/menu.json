@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04T13:30:31.951Z",
+  "updatedAt": "2026-12-05T04:17:52.318Z",
   "categories": [
     "Coco Mogu",
     "Fried Noodles"
@@ -35,7 +35,7 @@
       "price": 50,
       "description": "With real strawberry fruit.",
       "image": "images/menu/coco-strawberry.jpg",
-      "available": true,
+      "available": false,
       "optionPreset": "drink",
       "sort": 3
     },

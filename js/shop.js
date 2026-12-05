@@ -16,7 +16,7 @@
 
   var CATEGORY_NOTES = {
     'Coco Mogu': 'Three flavors, ₱50 each. Comes with chewy nata de coco, or without if you prefer.',
-    'Fried Noodles': 'Hong Kong-style fried noodles topped with fried siomai. No other toppings, just noodles and siomai.'
+    'Fried Noodles': 'Hong Kong-style fried noodles topped with steamed siomai. No other toppings, just noodles and siomai.'
   };
 
   var state = { products: [], categories: [], activeCat: 'all', checkoutStep: 1, lastFocus: null };

@@ -44,8 +44,8 @@
       "name": "HK-Style Fried Noodles with Siomai",
       "category": "Fried Noodles",
       "price": 60,
-      "description": "Hong Kong-style fried noodles topped with fried siomai. With or without sauce.",
-      "image": "images/menu/hk-noodles-siomai.jpg",
+      "description": "Hong Kong-style fried noodles topped with steamed siomai. With or without sauce.",
+      "image": "images/menu/hk-noodles-steamed-siomai.jpg",
       "available": true,
       "optionPreset": "noodles",
       "sort": 4

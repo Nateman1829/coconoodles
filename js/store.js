@@ -96,20 +96,40 @@
         { id: 'utensils', name: 'Utensils', type: 'single', choices: ['Spoon and fork', 'Chopsticks'], default: 'Spoon and fork', note: '₱0' }
       ]
     },
+    takoyaki: {
+      label: 'Takoyaki options (bonito flakes)',
+      groups: [
+        { id: 'bonito', name: 'Bonito flakes', type: 'single', choices: ['With bonito flakes', 'Without bonito flakes'], default: 'With bonito flakes', note: '₱0' }
+      ]
+    },
     none: { label: 'No options', groups: [] }
   };
 
+  // ---------- Sizes (optional, per product): [{ name: '28 pcs', price: 300 }, …] ----------
+  function hasSizes(p) { return !!(p && p.sizes && p.sizes.length); }
+  function unitPrice(p, options) {
+    if (!hasSizes(p)) return Number(p.price) || 0;
+    var pick = options && options.size;
+    var s = p.sizes.filter(function (x) { return x.name === pick; })[0] || p.sizes[0];
+    return Number(s.price) || 0;
+  }
+  function priceLabel(p) {
+    if (!hasSizes(p)) return format.peso(p.price);
+    var low = Math.min.apply(null, p.sizes.map(function (x) { return Number(x.price) || 0; }));
+    return 'From ' + format.peso(low);
+  }
+
   function optionsText(options, presetId) {
     var preset = OPTION_PRESETS[presetId] || OPTION_PRESETS.none;
-    return preset.groups.map(function (g) {
+    return (options && options.size ? [options.size] : []).concat(preset.groups.map(function (g) {
       var v = options[g.id];
       if (g.type === 'multi') return v && v.length ? v.join(' + ') + ' sauce' : 'No sauce';
       return v || g.default || '';
-    }).filter(Boolean).join(', ');
+    })).filter(Boolean).join(', ');
   }
 
   // ---------- Default menu ----------
-  var DEFAULT_CATEGORIES = ['Coco Mogu', 'Fried Noodles'];
+  var DEFAULT_CATEGORIES = ['Coco Mogu', 'Fried Noodles', 'Takoyaki'];
   var DEFAULT_PRODUCTS = [
     { id: 'p-cucumber-lemon', name: 'Coco Mogu Cucumber Lemon', category: 'Coco Mogu', price: 50,
       description: 'Cool cucumber with a squeeze of lemon.',
@@ -122,7 +142,11 @@
       image: 'images/menu/coco-strawberry.jpg', available: true, optionPreset: 'drink', sort: 3 },
     { id: 'p-hk-noodles', name: 'HK-Style Fried Noodles with Siomai', category: 'Fried Noodles', price: 60,
       description: 'Hong Kong-style fried noodles topped with steamed siomai. With or without sauce.',
-      image: 'images/menu/hk-noodles-steamed-siomai.jpg', available: true, optionPreset: 'noodles', sort: 4 }
+      image: 'images/menu/hk-noodles-steamed-siomai.jpg', available: true, optionPreset: 'noodles', sort: 4 },
+    { id: 'p-takoyaki', name: 'Takoyaki', category: 'Takoyaki', price: 300,
+      sizes: [{ name: '28 pcs', price: 300 }, { name: '52 pcs', price: 580 }],
+      description: 'Golden takoyaki balls drizzled with takoyaki sauce and creamy Japanese mayo, sprinkled with seaweed flakes and topped with pork floss. Choose with or without bonito flakes.',
+      image: 'images/menu/takoyaki.jpg', available: true, optionPreset: 'takoyaki', sort: 5 }
   ];
 
   // ---------- Order status workflow ----------
@@ -204,7 +228,7 @@
       .catch(function () { return null; });
   }
   function menuKey(p) {
-    return JSON.stringify([p.name, p.category, Number(p.price), p.description, p.image, !!p.available, p.optionPreset, p.sort || 0]);
+    return JSON.stringify([p.name, p.category, Number(p.price), p.description, p.image, !!p.available, p.optionPreset, p.sort || 0, p.sizes || []]);
   }
   function diffMenu(draftProducts, draftCats, pub) {
     var changes = [];
@@ -379,7 +403,7 @@
       var key = lineKey(product.id, options);
       var line = items.filter(function (x) { return x.key === key; })[0];
       if (line) line.qty = Math.min(50, line.qty + qty);
-      else items.push({ key: key, productId: product.id, name: product.name, image: product.image, price: product.price,
+      else items.push({ key: key, productId: product.id, name: product.name, image: product.image, price: unitPrice(product, options),
         options: options, optionsText: optionsText(options, product.optionPreset), qty: Math.min(50, qty) });
       saveCart(items);
     },
@@ -691,6 +715,9 @@
   };
 
   window.CM = {
+    unitPrice: unitPrice,
+    priceLabel: priceLabel,
+    hasSizes: hasSizes,
     hours: hours,
     config: CONFIG,
     api: api,

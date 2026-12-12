@@ -39,7 +39,7 @@
       '<div class="card-media"><img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy" width="640" height="800">' +
       '<span class="card-chip">' + esc(p.category) + '</span>' + (sold ? '<span class="soldout-tag">Sold out</span>' : '') + '</div>' +
       '<div class="card-body"><h4>' + esc(p.name) + '</h4><p>' + esc(p.description) + '</p>' +
-      '<div class="card-foot"><span class="price">' + fmt.peso(p.price) + '</span>' +
+      '<div class="card-foot"><span class="price">' + esc(CM.priceLabel(p)) + '</span>' +
       '<button type="button" class="btn add-btn" data-add="' + esc(p.id) + '"' + (sold ? ' disabled' : '') + ' aria-label="Add ' + esc(p.name) + ' to cart">' +
       (sold ? 'Sold out' : '<span aria-hidden="true">+</span> Add to cart') + '</button></div></div></article>';
   }
@@ -107,7 +107,12 @@
   function openOptions(product) {
     sheetProduct = product;
     var preset = CM.optionPresets[product.optionPreset] || CM.optionPresets.none;
-    var groups = preset.groups.map(function (g) {
+    var sizeGroup = CM.hasSizes(product)
+      ? '<fieldset class="opt-group"><legend>Size</legend><div class="choices">' + product.sizes.map(function (s, i) {
+          return '<label class="choice"><input type="radio" name="opt-size" value="' + esc(s.name) + '"' + (i === 0 ? ' checked' : '') + '><span>' + esc(s.name) + ' · ' + fmt.peso(s.price) + '</span></label>';
+        }).join('') + '</div></fieldset>'
+      : '';
+    var groups = sizeGroup + preset.groups.map(function (g) {
       var inputs = g.choices.map(function (c) {
         var type = g.type === 'multi' ? 'checkbox' : 'radio';
         var checked = g.type !== 'multi' && c === g.default ? ' checked' : '';
@@ -118,24 +123,34 @@
     $('#options-body').innerHTML =
       '<div class="sheet-media"><img src="' + esc(product.image) + '" alt="' + esc(product.name) + '"></div>' +
       '<div class="sheet-info"><h3 id="opt-title">' + esc(product.name) + '</h3>' +
-      '<p class="price">' + fmt.peso(product.price) + '</p><p class="desc">' + esc(product.description) + '</p>' + groups +
+      '<p class="price" id="opt-price">' + fmt.peso(CM.unitPrice(product, {})) + '</p><p class="desc">' + esc(product.description) + '</p>' + groups +
       '<div class="sheet-foot"><div class="qty" role="group" aria-label="Quantity"><button type="button" data-q="-1" aria-label="One less">−</button><output id="opt-qty">1</output><button type="button" data-q="1" aria-label="One more">+</button></div>' +
-      '<button type="button" class="btn" id="opt-add">Add to cart · <span id="opt-total">' + fmt.peso(product.price) + '</span></button></div></div>';
+      '<button type="button" class="btn" id="opt-add">Add to cart · <span id="opt-total">' + fmt.peso(CM.unitPrice(product, {})) + '</span></button></div></div>';
     openOverlay($('#options-overlay'));
   }
 
+  function sheetSize() { var r = $('input[name="opt-size"]:checked'); return r ? r.value : undefined; }
+  function sheetPrices() {
+    var unit = CM.unitPrice(sheetProduct, { size: sheetSize() });
+    $('#opt-price').textContent = fmt.peso(unit);
+    $('#opt-total').textContent = fmt.peso(Number($('#opt-qty').textContent) * unit);
+  }
+  $('#options-body').addEventListener('change', function (e) {
+    if (e.target.name === 'opt-size') sheetPrices();
+  });
   $('#options-body').addEventListener('click', function (e) {
     var q = e.target.closest('[data-q]');
     var out = $('#opt-qty');
     if (q) {
       var n = Math.max(1, Math.min(50, Number(out.textContent) + Number(q.dataset.q)));
       out.textContent = n;
-      $('#opt-total').textContent = fmt.peso(n * sheetProduct.price);
+      sheetPrices();
       $('[data-q="-1"]', this).disabled = n <= 1;
     }
     if (e.target.closest('#opt-add')) {
       var preset = CM.optionPresets[sheetProduct.optionPreset] || CM.optionPresets.none;
       var options = {};
+      if (CM.hasSizes(sheetProduct)) options.size = sheetSize() || sheetProduct.sizes[0].name;
       preset.groups.forEach(function (g) {
         var checked = $$('input[name="opt-' + g.id + '"]:checked').map(function (i) { return i.value; });
         options[g.id] = g.type === 'multi' ? checked : (checked[0] || g.default);
@@ -465,7 +480,7 @@
     var p = state.products.filter(function (x) { return x.id === b.dataset.add; })[0];
     if (!p || !p.available) return;
     var preset = CM.optionPresets[p.optionPreset] || CM.optionPresets.none;
-    if (preset.groups.length) openOptions(p);
+    if (preset.groups.length || CM.hasSizes(p)) openOptions(p);
     else { CM.cart.add(p, {}, 1); toast('1 × ' + p.name + ' added'); }
   });
   $('#open-cart').addEventListener('click', function () { openOverlay($('#cart-overlay')); });

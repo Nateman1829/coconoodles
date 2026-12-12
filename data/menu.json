@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-05T04:20:30.017Z",
+  "updatedAt": "2026-12-12T07:16:37Z",
   "categories": [
     "Coco Mogu",
-    "Fried Noodles"
+    "Fried Noodles",
+    "Takoyaki"
   ],
   "products": [
     {
@@ -49,6 +50,27 @@
       "available": true,
       "optionPreset": "noodles",
       "sort": 4
+    },
+    {
+      "id": "p-takoyaki",
+      "name": "Takoyaki",
+      "category": "Takoyaki",
+      "price": 300,
+      "sizes": [
+        {
+          "name": "28 pcs",
+          "price": 300
+        },
+        {
+          "name": "52 pcs",
+          "price": 580
+        }
+      ],
+      "description": "Golden takoyaki balls drizzled with takoyaki sauce and creamy Japanese mayo, sprinkled with seaweed flakes and topped with pork floss. Choose with or without bonito flakes.",
+      "image": "images/menu/takoyaki.jpg",
+      "available": true,
+      "optionPreset": "takoyaki",
+      "sort": 5
     }
   ]
 }

@@ -466,7 +466,7 @@
       (list.length ? '<div class="prod-list">' + list.map(function (p) {
         return '<div class="prod' + (p.available ? '' : ' off') + '"><img src="' + esc(p.image) + '" alt=""><div><h4>' + esc(p.name) + '</h4>' +
           '<p class="meta">' + esc(p.category) + ' · ' + esc((CM.optionPresets[p.optionPreset] || CM.optionPresets.none).label.split(' (')[0]) + '</p>' +
-          '<span class="price">' + peso(p.price) + '</span>' +
+          '<span class="price">' + esc(CM.hasSizes(p) ? p.sizes.map(function (s) { return s.name + ' ' + peso(s.price); }).join(' · ') : peso(p.price)) + '</span>' +
           '<div class="prod-actions"><label class="avail"><input type="checkbox" data-avail="' + esc(p.id) + '"' + (p.available ? ' checked' : '') + '><span class="track"></span>' + (p.available ? 'Available' : 'Unavailable') + '</label>' +
           '<button type="button" class="btn btn-outline btn-small" data-edit="' + esc(p.id) + '">Edit</button>' +
           '<button type="button" class="btn btn-danger btn-small" data-del="' + esc(p.id) + '">Delete</button></div></div></div>';
@@ -591,6 +591,9 @@
       '<div class="field"><label for="pf-name">Product name</label><input id="pf-name" required value="' + esc(p.name) + '"></div>' +
       '<div class="field-grid"><div class="field"><label for="pf-cat">Category</label><select id="pf-cat">' + S.categories.map(function (c) { return '<option' + (c === p.category ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="pf-price">Price (₱)</label><input id="pf-price" type="number" min="0" step="1" inputmode="decimal" required value="' + esc(p.price) + '"></div></div>' +
+      '<div class="field"><label for="pf-sizes">Sizes <span style="font-weight:400;color:var(--muted)">(optional)</span></label>' +
+        '<textarea id="pf-sizes" rows="2" placeholder="One per line, e.g.&#10;28 pcs = 300&#10;52 pcs = 580">' + esc(CM.hasSizes(p) ? p.sizes.map(function (s) { return s.name + ' = ' + s.price; }).join('\n') : '') + '</textarea>' +
+        '<small style="color:var(--muted)">Leave empty for one price. With sizes, customers pick a size and pay its price.</small></div>' +
       '<div class="field"><label for="pf-desc">Short description</label><textarea id="pf-desc" rows="2">' + esc(p.description) + '</textarea></div>' +
       '<div class="field"><label for="pf-preset">Customer options</label><select id="pf-preset">' + Object.keys(CM.optionPresets).map(function (k) {
         return '<option value="' + k + '"' + (k === p.optionPreset ? ' selected' : '') + '>' + esc(CM.optionPresets[k].label) + '</option>';
@@ -612,11 +615,19 @@
         var name = $('#pf-name').value.trim();
         var price = Number($('#pf-price').value);
         var err = $('#pf-err');
-        if (!name || !(price >= 0) || $('#pf-price').value === '') { err.textContent = 'Please enter a product name and a price.'; err.hidden = false; return; }
+        var sizes = [], bad = '';
+        $('#pf-sizes').value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean).forEach(function (l) {
+          var m = l.match(/^(.+?)\s*(?:[=:\-]\s*₱?|₱)\s*(\d+(?:\.\d+)?)\s*$/);
+          if (m) sizes.push({ name: m[1].trim(), price: Number(m[2]) }); else bad = bad || l;
+        });
+        if (bad) { err.textContent = 'Write each size as "name = price", for example "28 pcs = 300". This line could not be read: ' + bad; err.hidden = false; return; }
+        if (sizes.length) price = Math.min.apply(null, sizes.map(function (s) { return s.price; }));
+        if (!name || !(price >= 0) || (!sizes.length && $('#pf-price').value === '')) { err.textContent = 'Please enter a product name and a price (or sizes).'; err.hidden = false; return; }
         var saved = Object.assign({}, p, {
           name: name, category: $('#pf-cat').value, price: price, description: $('#pf-desc').value.trim(),
           optionPreset: $('#pf-preset').value, available: $('#pf-avail').checked, image: image
         });
+        if (sizes.length) saved.sizes = sizes; else delete saved.sizes;
         CM.api.saveProduct(saved).then(load).then(function () {
           closeOverlay($('#modal')); renderView(); toast(name + (id ? ' updated' : ' added to the menu'));
         }).catch(function (ex) { err.textContent = ex.message; err.hidden = false; });

@@ -349,6 +349,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .shot-preview img { width: 64px; height: 88px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--cream); }
 
 /* Menu card price: 'From' sits small above the amount; button text stays on one line */
-.card-foot .price small { display: block; font-family: var(--body); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); line-height: 1.1; }
 .card-foot .add-btn { white-space: nowrap; flex: none; }
 .card-foot { flex-wrap: wrap; row-gap: 10px; }
+
+.price.range { white-space: normal; }
+@media (max-width: 640px) { .price.range { font-size: 17px; } }

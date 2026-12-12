@@ -115,8 +115,9 @@
   }
   function priceLabel(p) {
     if (!hasSizes(p)) return format.peso(p.price);
-    var low = Math.min.apply(null, p.sizes.map(function (x) { return Number(x.price) || 0; }));
-    return 'From ' + format.peso(low);
+    var prices = p.sizes.map(function (x) { return Number(x.price) || 0; });
+    var low = Math.min.apply(null, prices), high = Math.max.apply(null, prices);
+    return low === high ? format.peso(low) : format.peso(low) + ' – ' + format.peso(high);
   }
 
   function optionsText(options, presetId) {

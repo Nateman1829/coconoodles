@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-12T07:16:37Z",
+  "updatedAt": "2026-12-12T12:36:48Z",
   "categories": [
     "Coco Mogu",
     "Fried Noodles",
@@ -67,7 +67,7 @@
         }
       ],
       "description": "Golden takoyaki balls drizzled with takoyaki sauce and creamy Japanese mayo, sprinkled with seaweed flakes and topped with pork floss. Choose with or without bonito flakes.",
-      "image": "images/menu/takoyaki.jpg",
+      "image": "images/menu/takoyaki-tray.jpg",
       "available": true,
       "optionPreset": "takoyaki",
       "sort": 5

@@ -147,7 +147,7 @@
     { id: 'p-takoyaki', name: 'Takoyaki', category: 'Takoyaki', price: 300,
       sizes: [{ name: '28 pcs', price: 300 }, { name: '52 pcs', price: 580 }],
       description: 'Golden takoyaki balls drizzled with takoyaki sauce and creamy Japanese mayo, sprinkled with seaweed flakes and topped with pork floss. Choose with or without bonito flakes.',
-      image: 'images/menu/takoyaki.jpg', available: true, optionPreset: 'takoyaki', sort: 5 }
+      image: 'images/menu/takoyaki-tray.jpg', available: true, optionPreset: 'takoyaki', sort: 5 }
   ];
 
   // ---------- Order status workflow ----------
@@ -190,6 +190,7 @@
     saved.forEach(function (p) {
       if (p.description && p.description.indexOf('fried siomai') >= 0) { p.description = p.description.replace('fried siomai', 'steamed siomai'); changed = true; }
       if (p.image === 'images/menu/hk-noodles-siomai.jpg') { p.image = 'images/menu/hk-noodles-steamed-siomai.jpg'; changed = true; }
+      if (p.image === 'images/menu/takoyaki.jpg') { p.image = 'images/menu/takoyaki-tray.jpg'; changed = true; }
       if (p.description === 'Sweet strawberry jam.') { p.description = 'With real strawberry fruit.'; changed = true; }
     });
     if (changed) write(KEYS.products, saved);

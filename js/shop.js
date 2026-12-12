@@ -39,7 +39,7 @@
       '<div class="card-media"><img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy" width="640" height="800">' +
       '<span class="card-chip">' + esc(p.category) + '</span>' + (sold ? '<span class="soldout-tag">Sold out</span>' : '') + '</div>' +
       '<div class="card-body"><h4>' + esc(p.name) + '</h4><p>' + esc(p.description) + '</p>' +
-      '<div class="card-foot"><span class="price">' + esc(CM.priceLabel(p)) + '</span>' +
+      '<div class="card-foot"><span class="price">' + (CM.hasSizes(p) ? '<small>From</small>' + esc(CM.priceLabel(p).replace(/^From\s*/, '')) : esc(CM.priceLabel(p))) + '</span>' +
       '<button type="button" class="btn add-btn" data-add="' + esc(p.id) + '"' + (sold ? ' disabled' : '') + ' aria-label="Add ' + esc(p.name) + ' to cart">' +
       (sold ? 'Sold out' : '<span aria-hidden="true">+</span> Add to cart') + '</button></div></div></article>';
   }

@@ -573,6 +573,32 @@
     });
   }
 
+  // Customer feedback: 1–5 stars, a comment and ideas/advice
+  var STAR_WORDS = ['Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
+  function emailFeedback(fb) {
+    var stars = '★★★★★'.slice(0, fb.rating) + '☆☆☆☆☆'.slice(0, 5 - fb.rating);
+    return fetch(CONFIG.web3formsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        access_key: CONFIG.web3formsKey,
+        subject: stars + ' ' + fb.rating + '/5 feedback' + (fb.name ? ' from ' + fb.name : '') + (fb.idea ? ' (with an idea)' : ''),
+        from_name: 'Coco Mogu website',
+        Rating: fb.rating + ' out of 5 (' + STAR_WORDS[fb.rating - 1] + ')',
+        Comment: fb.comment || '(none)',
+        'Ideas or advice': fb.idea || '(none)',
+        Name: fb.name || '(not given)',
+        'Order ID': fb.orderId || '(not linked to an order)',
+        botcheck: fb.botcheck ? 'on' : ''
+      })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok || !data || data.success === false || data.success === 'false') throw new Error((data && data.message) || 'Not sent');
+        return true;
+      });
+    });
+  }
+
   // Customer sends their GCash reference number after paying
   function emailPaymentRef(o, ref, gname, screenshotNote) {
     return fetch(CONFIG.web3formsUrl, {
@@ -659,6 +685,23 @@
       try { localStorage.removeItem(KEYS.cloudSession); } catch (e) {}
       if (s && cloud.enabled()) fetch(cloud.base() + '/auth/v1/logout', { method: 'POST', headers: cloud.headers(s.access_token) }).catch(function () {});
     },
+    addFeedback: function (row) {
+      return fetch(cloud.base() + '/rest/v1/feedback', {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(row)
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
+    },
+    listFeedback: function () {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/rest/v1/feedback?select=*&order=created_at.desc&limit=500', { headers: cloud.headers(t) });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); });
+    },
+    setFeedbackStatus: function (id, status) {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/rest/v1/feedback?id=eq.' + encodeURIComponent(id), {
+          method: 'PATCH', headers: cloud.headers(t, { 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify({ status: status })
+        });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
+    },
     listPayments: function () {
       return cloud.token().then(function (t) {
         return fetch(cloud.base() + '/rest/v1/' + CONFIG.supabase.table + '?select=*&order=created_at.desc&limit=300', { headers: cloud.headers(t) });
@@ -728,6 +771,8 @@
     publisher: publisher,
     emailOrder: emailOrder,
     emailPaymentRef: emailPaymentRef,
+    emailFeedback: emailFeedback,
+    starWords: STAR_WORDS,
     cloud: cloud,
     compressImage: compressImage,
     orderMessage: orderMessage,

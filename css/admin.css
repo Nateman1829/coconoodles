@@ -287,3 +287,31 @@ td .sub { display: block; color: var(--muted); font-size: 13px; }
 .pay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .shot-full { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 12px; }
 @media (max-width: 420px) { .pay-card { grid-template-columns: 88px minmax(0, 1fr); } .pay-shot { width: 88px; height: 120px; } }
+
+/* Feedback */
+.fb-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px 40px; align-items: center; }
+.fb-avg { display: grid; justify-items: start; gap: 6px; }
+.fb-avg b { font-family: var(--display); font-weight: 800; font-size: 48px; line-height: 1; }
+.fb-avg > span:last-child { color: var(--muted); font-size: 14px; }
+.star-row { display: inline-flex; gap: 2px; vertical-align: middle; }
+.star-row .st path { fill: none; stroke: #C9B98F; stroke-width: 1.6; stroke-linejoin: round; }
+.star-row .st.on path { fill: #E0A93B; stroke: #C98E1F; }
+.star-row .st.half path { fill: rgba(224, 169, 59, .45); stroke: #C98E1F; }
+.fb-bars { display: grid; gap: 6px; max-width: 460px; }
+.fb-bar { display: grid; grid-template-columns: 36px minmax(0, 1fr) 32px; align-items: center; gap: 10px; font-size: 13px; }
+.fb-bar .track { display: block; height: 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.fb-bar .fill { display: block; height: 100%; background: #E0A93B; }
+.fb-bar .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fb-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
+.fb-card { padding: 16px; background: var(--paper); border: 1.5px solid var(--line); border-radius: 18px; }
+.fb-card.unread { border-color: #E0A93B; }
+.fb-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fb-word { font-weight: 600; font-size: 14px; }
+.fb-top .pill { margin-left: auto; }
+.fb-comment { margin: 10px 0 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.fb-idea { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(224, 169, 59, .12); }
+.fb-idea .k { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8A5E0C; margin-bottom: 2px; }
+.fb-idea p { margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.fb-meta { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.fb-card .btn { margin-top: 10px; }
+@media (max-width: 640px) { .fb-summary { grid-template-columns: 1fr; } }

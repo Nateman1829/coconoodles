@@ -93,6 +93,35 @@ create policy "Owner manages expenses" on public.expenses
   using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
   with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
+-- ========== Customer feedback (stars, comment, ideas) ==========
+create table if not exists public.feedback (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  rating smallint not null check (rating between 1 and 5),
+  comment text check (char_length(comment) <= 1000),
+  idea text check (char_length(idea) <= 1000),
+  name text check (char_length(name) <= 80),
+  order_id text check (char_length(order_id) <= 40),
+  status text not null default 'new' check (status in ('new', 'read'))
+);
+alter table public.feedback enable row level security;
+grant insert on public.feedback to anon, authenticated;
+grant select, update on public.feedback to authenticated;
+grant usage on sequence public.feedback_id_seq to anon, authenticated;
+
+drop policy if exists "Customers can send feedback" on public.feedback;
+create policy "Customers can send feedback" on public.feedback
+  for insert to anon, authenticated with check (status = 'new');
+drop policy if exists "Owner can see feedback" on public.feedback;
+create policy "Owner can see feedback" on public.feedback
+  for select to authenticated
+  using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
+drop policy if exists "Owner can update feedback" on public.feedback;
+create policy "Owner can update feedback" on public.feedback
+  for update to authenticated
+  using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
+  with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
+
 -- ========== Screenshot storage (private) ==========
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('gcash-proofs', 'gcash-proofs', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])

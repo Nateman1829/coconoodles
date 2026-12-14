@@ -53,6 +53,7 @@
     dashboard: { title: 'Dashboard', sub: 'Your business at a glance' },
     orders: { title: 'Orders', sub: 'Review, confirm and update customer orders' },
     payments: { title: 'GCash payments', sub: 'Reference numbers and screenshots sent by customers' },
+    feedback: { title: 'Feedback', sub: 'Star ratings, comments and ideas from customers' },
     products: { title: 'Products', sub: 'Manage the menu customers see' },
     accounting: { title: 'Accounting', sub: 'Sales, expenses and profit' },
     reports: { title: 'Reports', sub: 'Filter by date and export' }
@@ -64,7 +65,8 @@
     pf: { cat: 'all', q: '' },
     acct: { range: '30', expCat: 'all', txLimit: 25, expLimit: 12 },
     rep: { type: 'sales', preset: '30', from: null, to: null },
-    pay: { filter: 'new', list: null, error: '' }
+    pay: { filter: 'new', list: null, error: '' },
+    fb: { filter: 'all', list: null, error: '' }
   };
   function readPref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
   function writePref(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -81,7 +83,84 @@
       var badge = $('#pending-badge');
       badge.hidden = !pending; badge.textContent = pending;
       refreshPayments();
+      refreshFeedback();
     }); });
+  }
+
+  // ---------------- Feedback (Supabase) ----------------
+  var STAR_PATH = 'M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z';
+  function starRow(n, size) {
+    var full = Math.round(n * 2) / 2, out = '';
+    for (var i = 1; i <= 5; i++) {
+      var cls = full >= i ? 'on' : (full >= i - 0.5 ? 'half' : '');
+      out += '<svg class="st ' + cls + '" viewBox="0 0 24 24" width="' + (size || 18) + '" height="' + (size || 18) + '" aria-hidden="true"><path d="' + STAR_PATH + '"/></svg>';
+    }
+    return '<span class="star-row" role="img" aria-label="' + n + ' out of 5 stars">' + out + '</span>';
+  }
+  function setFbBadge() {
+    var n = (S.fb.list || []).filter(function (f) { return f.status === 'new'; }).length;
+    var b = $('#fb-badge'); b.hidden = !n; b.textContent = n;
+  }
+  function refreshFeedback() {
+    if (!CM.cloud.enabled() || !CM.cloud.session()) return Promise.resolve();
+    return CM.cloud.listFeedback().then(function (list) { S.fb.list = list; S.fb.error = ''; setFbBadge(); })
+      .catch(function (e) { S.fb.error = e.message || 'Could not load feedback'; });
+  }
+  function renderFeedback() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) {
+      v.innerHTML = '<div class="panel"><div class="panel-head"><div><h2>Feedback arrives by email for now</h2>' +
+        '<p>Each rating from the Rate us section is emailed to you, with the stars in the subject line. Once your Supabase database is connected, every rating also appears here with your average score and the ideas customers send.</p></div></div></div>';
+      return;
+    }
+    var list = S.fb.list || [];
+    var n = list.length, sum = 0, counts = [0, 0, 0, 0, 0, 0];
+    list.forEach(function (f) { sum += f.rating; counts[f.rating]++; });
+    var avg = n ? sum / n : 0;
+    var ideas = list.filter(function (f) { return f.idea; }).length, unread = list.filter(function (f) { return f.status === 'new'; }).length;
+    var tabs = [['all', 'All', n], ['ideas', 'With ideas', ideas], ['new', 'Unread', unread], ['low', '1–2 stars', counts[1] + counts[2]]];
+    var shown = list.filter(function (f) {
+      return S.fb.filter === 'all' || (S.fb.filter === 'ideas' && f.idea) || (S.fb.filter === 'new' && f.status === 'new') || (S.fb.filter === 'low' && f.rating <= 2);
+    });
+    v.innerHTML =
+      '<div class="fb-summary panel">' +
+        '<div class="fb-avg"><b>' + (n ? avg.toFixed(1) : '–') + '</b>' + starRow(avg, 22) + '<span>' + n + ' rating' + (n === 1 ? '' : 's') + '</span></div>' +
+        '<div class="fb-bars">' + [5, 4, 3, 2, 1].map(function (s) {
+          var pct = n ? Math.round(counts[s] / n * 100) : 0;
+          return '<div class="fb-bar"><span class="lbl">' + s + ' ★</span><span class="track"><span class="fill" style="width:' + pct + '%"></span></span><span class="num">' + counts[s] + '</span></div>';
+        }).join('') + '</div>' +
+      '</div>' +
+      (S.fb.error ? '<p class="form-error" style="margin-top:14px">' + esc(S.fb.error) + '</p>' : '') +
+      '<div class="toolbar panel" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:16px">' +
+        '<div class="seg" role="group" aria-label="Filter feedback">' + tabs.map(function (t) {
+          return '<button type="button" class="' + (S.fb.filter === t[0] ? 'on' : '') + '" data-ffilter="' + t[0] + '">' + t[1] + '<span class="n">' + t[2] + '</span></button>';
+        }).join('') + '</div>' +
+        '<button type="button" class="btn btn-outline btn-small" data-frefresh>Refresh</button>' +
+      '</div>' +
+      (shown.length ? '<div class="fb-list">' + shown.map(function (f) {
+        return '<article class="fb-card' + (f.status === 'new' ? ' unread' : '') + '" data-fb="' + f.id + '">' +
+          '<div class="fb-top">' + starRow(f.rating, 18) + '<span class="fb-word">' + esc(CM.starWords[f.rating - 1] || '') + '</span>' +
+            (f.status === 'new' ? '<span class="pill st-pending">New</span>' : '') + '</div>' +
+          (f.comment ? '<p class="fb-comment">' + esc(f.comment) + '</p>' : '') +
+          (f.idea ? '<div class="fb-idea"><span class="k">Idea / advice</span><p>' + esc(f.idea) + '</p></div>' : '') +
+          '<p class="fb-meta">' + esc(f.name || 'Anonymous') + (f.order_id ? ' · ' + esc(f.order_id) : '') + ' · ' + esc(new Date(f.created_at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })) + '</p>' +
+          (f.status === 'new' ? '<button type="button" class="btn btn-outline btn-small" data-fread>Mark as read</button>' : '') +
+        '</article>';
+      }).join('') + '</div>'
+        : '<div class="panel" style="margin-top:16px"><p class="empty">' + (n ? 'Nothing here.' : 'No feedback yet. Ratings from the Rate us section on your website will show up here.') + '</p></div>');
+    v.onclick = function (e) {
+      var f = e.target.closest('[data-ffilter]');
+      if (f) { S.fb.filter = f.dataset.ffilter; renderFeedback(); return; }
+      if (e.target.closest('[data-frefresh]')) { refreshFeedback().then(renderFeedback).then(function () { toast('Feedback updated'); }); return; }
+      var r = e.target.closest('[data-fread]');
+      if (r) {
+        var id = r.closest('[data-fb]').dataset.fb; r.disabled = true;
+        CM.cloud.setFeedbackStatus(id, 'read').then(function () {
+          (S.fb.list || []).forEach(function (x) { if (String(x.id) === id) x.status = 'read'; });
+          setFbBadge(); renderFeedback();
+        }).catch(function (err) { r.disabled = false; toast('Could not update: ' + (err.message || 'try again')); });
+      }
+    };
   }
 
   // ---------------- GCash payments (Supabase) ----------------
@@ -979,7 +1058,7 @@
     $('#view-sub').textContent = VIEWS[v].sub;
     $$('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === v); if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#view').onclick = null; $('#view').onchange = null;
-    ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, products: renderProducts, accounting: renderAccounting, reports: renderReports })[v]();
+    ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, feedback: renderFeedback, products: renderProducts, accounting: renderAccounting, reports: renderReports })[v]();
     document.title = VIEWS[v].title + ' · Admin · Coco Mogu';
   }
   function route() {

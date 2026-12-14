@@ -354,3 +354,33 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 
 .price.range { white-space: normal; }
 @media (max-width: 640px) { .price.range { font-size: 17px; } }
+
+/* ---------- Feedback (Rate us) ---------- */
+.feedback.section { padding-top: 64px; padding-bottom: 72px; }
+.feedback-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px 56px; align-items: start; }
+.feedback-intro h2 { margin: 0 0 10px; }
+.feedback-intro p { margin: 0; color: var(--muted); font-size: 17px; line-height: 1.5; max-width: 36ch; }
+.feedback-card { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 24px; }
+.stars-field { border: 0; margin: 0 0 8px; padding: 0; }
+.stars-field legend { font-size: 15px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.stars { display: flex; gap: 6px; }
+.stars label { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; cursor: pointer; }
+.stars label svg path { fill: none; stroke: #C9B98F; stroke-width: 1.6; stroke-linejoin: round; transition: fill .12s, stroke .12s; }
+.stars label.on svg path { fill: #E0A93B; stroke: #C98E1F; }
+.stars label:hover { background: rgba(224, 169, 59, .12); }
+.stars input:focus-visible + label { outline: 3px solid var(--green); outline-offset: 2px; }
+.star-word { margin: 4px 0 0; min-height: 22px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.star-word.picked { color: var(--ink); }
+.feedback-card .field { margin-top: 16px; }
+.feedback-card .btn { margin-top: 18px; }
+.fb-thanks { padding: 8px 0; }
+.fb-thanks[hidden], #feedback-form[hidden] { display: none; }
+.fb-thanks-title { margin: 0 0 6px; font-family: var(--display); font-weight: 800; font-size: 24px; color: var(--green); }
+.fb-thanks p { margin: 0 0 12px; color: var(--muted); }
+.done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+@media (max-width: 760px) {
+  .feedback-grid { grid-template-columns: 1fr; gap: 16px; }
+  .feedback-card { padding: 18px; }
+  .stars label { width: 44px; height: 44px; }
+  .stars label svg { width: 32px; height: 32px; }
+}

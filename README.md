@@ -60,6 +60,13 @@ After paying, GCash customers can send their reference number, a screenshot, or 
 - On the free plan, Supabase pauses a project after a week with no activity and emails a warning first. Opening the GCash payments page counts as activity.
 - A reference number or screenshot is only the customer's claim. Always find the same reference number in your GCash app before you prepare the order.
 
+## Customer feedback (Rate us)
+
+The home page has a **Rate us** section: 1 to 5 stars, an optional comment, an optional "ideas or advice" box and an optional name. After ordering, the **Rate your order** button links the feedback to that order.
+
+- Every rating is emailed to you through Web3Forms. The subject shows the stars, for example "★★★★☆ 4/5 feedback from Ana (with an idea)".
+- Once Supabase is connected, ratings are also saved in the `feedback` table and shown in the admin under **Feedback**, with the average score, a 5-to-1 star breakdown, filters (With ideas, Unread, 1–2 stars) and Mark as read. The table is created by `tools/supabase-setup.sql`.
+
 ## Adding menu items (admin only)
 
 Only someone with **both** the admin login **and** a GitHub token for this repo can change the menu customers see. The token is the real lock — the demo login alone cannot publish anything.

@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/shop.css?v=202612122036">
+  <link rel="stylesheet" href="css/shop.css?v=202612141652">
 </head>
 <body>
 
@@ -93,6 +93,51 @@
         <div class="tabs" role="tablist" aria-label="Menu categories" id="category-tabs"></div>
         <div id="menu-list" aria-live="polite">
           <p class="loading">Loading the menu…</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="feedback" class="wrap section feedback">
+      <div class="feedback-grid">
+        <div class="feedback-intro">
+          <h2>Rate us</h2>
+          <p>Tried our Coco Mogu, noodles or takoyaki? Tell us how we did. Your stars and ideas help us make every order better.</p>
+        </div>
+        <div class="feedback-card">
+          <form id="feedback-form" novalidate>
+            <fieldset class="stars-field">
+              <legend>Your rating</legend>
+              <div class="stars" id="stars">
+              <input type="radio" name="rating" id="fb-r1" value="1" class="sr-only"><label for="fb-r1" title="Poor"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z"/></svg><span class="sr-only">1 star, Poor</span></label>
+              <input type="radio" name="rating" id="fb-r2" value="2" class="sr-only"><label for="fb-r2" title="Fair"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z"/></svg><span class="sr-only">2 stars, Fair</span></label>
+              <input type="radio" name="rating" id="fb-r3" value="3" class="sr-only"><label for="fb-r3" title="Good"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z"/></svg><span class="sr-only">3 stars, Good</span></label>
+              <input type="radio" name="rating" id="fb-r4" value="4" class="sr-only"><label for="fb-r4" title="Very good"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z"/></svg><span class="sr-only">4 stars, Very good</span></label>
+              <input type="radio" name="rating" id="fb-r5" value="5" class="sr-only"><label for="fb-r5" title="Excellent"><svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true"><path d="M12 2.8l2.82 5.72 6.31.92-4.57 4.45 1.08 6.29L12 17.21l-5.64 2.97 1.08-6.29L2.87 9.44l6.31-.92z"/></svg><span class="sr-only">5 stars, Excellent</span></label>
+              </div>
+              <p class="star-word" id="star-word" aria-live="polite">Tap a star</p>
+            </fieldset>
+            <div class="field">
+              <label for="fb-comment">What did you like or not like? <span class="optional">(optional)</span></label>
+              <textarea id="fb-comment" rows="3" maxlength="1000" placeholder="e.g. The lychee drink was so refreshing!"></textarea>
+            </div>
+            <div class="field">
+              <label for="fb-idea">Ideas or advice for us <span class="optional">(optional)</span></label>
+              <textarea id="fb-idea" rows="3" maxlength="1000" placeholder="New flavors, toppings, bigger sizes, faster service, anything"></textarea>
+            </div>
+            <div class="field">
+              <label for="fb-name">Your name <span class="optional">(optional)</span></label>
+              <input id="fb-name" type="text" maxlength="80" autocomplete="given-name" placeholder="e.g. Ana">
+            </div>
+            <input type="hidden" id="fb-order">
+            <input type="checkbox" name="botcheck" id="fb-bot" class="sr-only" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <p class="form-error" id="fb-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-block" id="fb-send">Send feedback</button>
+          </form>
+          <div class="fb-thanks" id="fb-thanks" hidden>
+            <p class="fb-thanks-title">Salamat! Thank you for your feedback.</p>
+            <p>We read every message and use your ideas to make Coco Mogu and Fried Noodles better.</p>
+            <button type="button" class="link-btn" id="fb-again">Send another</button>
+          </div>
         </div>
       </div>
     </section>
@@ -271,7 +316,10 @@
               <p class="gcash-small" id="g-sent-text"></p>
             </div>
           </div>
-          <button type="button" class="btn" id="order-again">Back to menu</button>
+          <div class="done-actions">
+            <button type="button" class="btn btn-outline" id="rate-order">Rate your order</button>
+            <button type="button" class="btn" id="order-again">Back to menu</button>
+          </div>
           <p class="done-note">Want to order again? Refresh this page, or tap Back to menu.</p>
         </div>
       </div>
@@ -280,7 +328,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="js/store.js?v=202612122036"></script>
-  <script src="js/shop.js?v=202612122036"></script>
+  <script src="js/store.js?v=202612141652"></script>
+  <script src="js/shop.js?v=202612141652"></script>
 </body>
 </html>

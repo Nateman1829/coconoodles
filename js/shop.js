@@ -368,6 +368,70 @@
     setTimeout(function () { location.hash = 'menu'; }, 200);
   });
 
+
+  // ---------------- Feedback: stars, comment, ideas ----------------
+  var fbRating = 0;
+  function paintStars(n) {
+    $$('#stars label').forEach(function (l, i) { l.classList.toggle('on', i < n); });
+  }
+  function setWord(n, picked) {
+    var w = $('#star-word');
+    w.textContent = n ? n + ' of 5 · ' + CM.starWords[n - 1] : 'Tap a star';
+    w.classList.toggle('picked', !!picked);
+  }
+  $$('#stars input').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      fbRating = Number(this.value); paintStars(fbRating); setWord(fbRating, true);
+      $('#fb-error').hidden = true;
+    });
+  });
+  $$('#stars label').forEach(function (l, i) {
+    l.addEventListener('mouseenter', function () { paintStars(i + 1); setWord(i + 1, false); });
+  });
+  $('#stars').addEventListener('mouseleave', function () { paintStars(fbRating); setWord(fbRating, !!fbRating); });
+
+  $('#feedback-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var err = $('#fb-error'), btn = $('#fb-send');
+    if (!fbRating) { err.textContent = 'Please tap a star to rate us.'; err.hidden = false; $('#fb-r5').focus(); return; }
+    var fb = {
+      rating: fbRating,
+      comment: $('#fb-comment').value.trim().slice(0, 1000),
+      idea: $('#fb-idea').value.trim().slice(0, 1000),
+      name: $('#fb-name').value.trim().slice(0, 80),
+      orderId: $('#fb-order').value || '',
+      botcheck: $('#fb-bot').checked
+    };
+    if (fb.botcheck) return; // a bot filled the hidden box
+    err.hidden = true; btn.disabled = true; btn.textContent = 'Sending…';
+    var saved = false;
+    var toCloud = CM.cloud.enabled()
+      ? CM.cloud.addFeedback({ rating: fb.rating, comment: fb.comment || null, idea: fb.idea || null, name: fb.name || null, order_id: fb.orderId || null })
+          .then(function () { saved = true; }).catch(function () {})
+      : Promise.resolve();
+    toCloud
+      .then(function () { return CM.emailFeedback(fb).catch(function (e2) { if (!saved) throw e2; }); })
+      .then(function () {
+        $('#feedback-form').hidden = true; $('#fb-thanks').hidden = false;
+        $('#fb-thanks').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      })
+      .catch(function () { err.textContent = 'Sorry, we couldn’t send your feedback. Check your internet and try again.'; err.hidden = false; })
+      .then(function () { btn.disabled = false; btn.textContent = 'Send feedback'; });
+  });
+  $('#fb-again').addEventListener('click', function () {
+    $('#feedback-form').reset(); fbRating = 0; paintStars(0); setWord(0, false); $('#fb-order').value = '';
+    $('#fb-thanks').hidden = true; $('#feedback-form').hidden = false;
+  });
+  $('#rate-order').addEventListener('click', function () {
+    var o = state.lastOrder;
+    $('#fb-order').value = o ? o.id : '';
+    closeOverlay($('#checkout-overlay'));
+    setTimeout(function () {
+      var f = $('#feedback'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(function () { var s = $('#fb-r5'); if (s) s.focus({ preventScroll: true }); }, 500);
+    }, 220);
+  });
+
   // ---------------- Open / closed status ----------------
   function renderOpenStatus() {
     var st = CM.hours.status();

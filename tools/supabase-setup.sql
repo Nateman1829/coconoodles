@@ -1,12 +1,3 @@
--- Coco Mogu and Fried Noodles: database setup for Supabase
--- Paste all of this into Supabase > SQL Editor > New query, then tap Run.
--- Safe to run again: it only adds what is missing.
---
--- Rules in short:
---   Customers (anyone on the website) can only ADD an order, a GCash payment or a screenshot.
---   Only the owner account (natejoaquinaguisanda@gmail.com) can see or change anything.
-
--- ========== Orders ==========
 create table if not exists public.orders (
   id text primary key check (char_length(id) between 3 and 40),
   created_at timestamptz not null default now(),
@@ -42,7 +33,6 @@ create policy "Owner can update orders" on public.orders
   using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
   with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
--- ========== GCash payments ==========
 create table if not exists public.gcash_payments (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
@@ -73,7 +63,6 @@ create policy "Owner can update payments" on public.gcash_payments
   using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
   with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
--- ========== Expenses (owner only) ==========
 create table if not exists public.expenses (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
@@ -93,7 +82,6 @@ create policy "Owner manages expenses" on public.expenses
   using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
   with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
--- ========== Customer feedback (stars, comment, ideas) ==========
 create table if not exists public.feedback (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
@@ -122,7 +110,6 @@ create policy "Owner can update feedback" on public.feedback
   using ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com')
   with check ((auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
--- ========== Screenshot storage (private) ==========
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('gcash-proofs', 'gcash-proofs', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do nothing;
@@ -135,17 +122,11 @@ create policy "Owner can view screenshots" on storage.objects
   for select to authenticated
   using (bucket_id = 'gcash-proofs' and (auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
 
--- =====================================================================
--- Admin upgrade (Dec 2026): stock, store settings, activity log
--- =====================================================================
-
--- Helper: is the signed-in user the shop owner?
 create or replace function public.is_owner() returns boolean
 language sql stable as $$
   select coalesce(auth.jwt() ->> 'email', '') = 'natejoaquinaguisanda@gmail.com'
 $$;
 
--- ========== Stock (inventory) ==========
 create table if not exists public.stock (
   product_id text primary key check (char_length(product_id) between 1 and 60),
   qty integer not null default 0 check (qty >= 0 and qty <= 100000),
@@ -165,7 +146,6 @@ create policy "Owner changes stock" on public.stock for update to authenticated 
 drop policy if exists "Owner removes stock" on public.stock;
 create policy "Owner removes stock" on public.stock for delete to authenticated using (public.is_owner());
 
--- Take stock when an order is placed; refuse the order if an item ran out.
 create or replace function public.take_stock_for_order() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare it record; cur record;
@@ -188,7 +168,6 @@ drop trigger if exists orders_take_stock on public.orders;
 create trigger orders_take_stock before insert on public.orders
   for each row execute function public.take_stock_for_order();
 
--- Give stock back when an order is cancelled (and take it again if un-cancelled).
 create or replace function public.return_stock_on_cancel() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare sign int;
@@ -206,7 +185,6 @@ drop trigger if exists orders_return_stock on public.orders;
 create trigger orders_return_stock after update of status on public.orders
   for each row execute function public.return_stock_on_cancel();
 
--- ========== Store settings (one row) ==========
 create table if not exists public.settings (
   id smallint primary key default 1 check (id = 1),
   open_hour smallint not null default 10 check (open_hour between 0 and 23),
@@ -229,10 +207,8 @@ create policy "Anyone can read settings" on public.settings for select to anon, 
 drop policy if exists "Owner changes settings" on public.settings;
 create policy "Owner changes settings" on public.settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
 
--- Orders: the delivery fee charged (if any)
 alter table public.orders add column if not exists delivery_fee numeric(8,2) not null default 0 check (delivery_fee >= 0 and delivery_fee < 10000);
 
--- ========== Activity log ==========
 create table if not exists public.activity_log (
   id bigint generated always as identity primary key,
   created_at timestamptz not null default now(),
@@ -249,7 +225,6 @@ create policy "Owner reads the log" on public.activity_log for select to authent
 drop policy if exists "Owner writes the log" on public.activity_log;
 create policy "Owner writes the log" on public.activity_log for insert to authenticated with check (public.is_owner());
 
--- Orders write their own log entries (placed, status and payment changes).
 create or replace function public.log_order_activity() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare who text := coalesce(auth.jwt() ->> 'email', 'customer');
@@ -272,13 +247,6 @@ create trigger orders_log_insert after insert on public.orders for each row exec
 drop trigger if exists orders_log_update on public.orders;
 create trigger orders_log_update after update on public.orders for each row execute function public.log_order_activity();
 
--- =====================================================================
--- Order tracking for customers (track.html)
--- Customers still can't read the orders table. They can only call
--- track_order() with their order ID plus the secret tracking code from
--- their link, or plus the phone number they ordered with. It returns
--- only what the tracking page needs (no address, no full phone number).
--- =====================================================================
 alter table public.orders add column if not exists track_token text check (track_token is null or char_length(track_token) between 16 and 64);
 
 create or replace function public.track_order(p_id text, p_token text default null, p_phone text default null)
@@ -297,10 +265,10 @@ begin
   select * into o from public.orders where id = upper(trim(p_id));
   if not found then return null; end if;
   if p_token is not null and o.track_token is not null and p_token = o.track_token then
-    null;  -- secret link matches
+    null;
   elsif p_phone is not null and char_length(regexp_replace(p_phone, '\D', '', 'g')) >= 10
         and right(regexp_replace(p_phone, '\D', '', 'g'), 10) = right(regexp_replace(o.customer_phone, '\D', '', 'g'), 10) then
-    null;  -- same phone number (last 10 digits, so 0917… and +63 917… both work)
+    null;
   else
     return null;
   end if;
@@ -327,14 +295,6 @@ end $$;
 revoke all on function public.track_order(text, text, text) from public;
 grant execute on function public.track_order(text, text, text) to anon, authenticated;
 
--- =====================================================================
--- Team members with limited access (admin → Team)
--- The owner (natejoaquinaguisanda@gmail.com) can do everything.
--- Each staff member can only see and change the sections the owner
--- ticks for them. The database enforces this, not just the website.
--- Sections: dashboard, orders, payments, customers, feedback, products,
---           inventory, accounting, analytics, reports, activity, settings
--- =====================================================================
 create table if not exists public.staff (
   email text primary key check (email = lower(email) and char_length(email) between 5 and 120),
   name text not null check (char_length(name) between 1 and 60),
@@ -346,7 +306,6 @@ create table if not exists public.staff (
 alter table public.staff enable row level security;
 grant select, insert, update, delete on public.staff to authenticated;
 
--- Can the signed-in person use this section?
 create or replace function public.staff_can(p_section text) returns boolean
 language sql stable security definer set search_path = public as $$
   select public.is_owner() or exists (
@@ -373,7 +332,6 @@ drop policy if exists "Staff can see their own access" on public.staff;
 create policy "Staff can see their own access" on public.staff for select to authenticated
   using (email = lower(coalesce(auth.jwt() ->> 'email', '')));
 
--- Orders: read for anyone with an orders-based section; change for Orders or GCash payments
 drop policy if exists "Owner can see orders" on public.orders;
 drop policy if exists "Team can see orders" on public.orders;
 create policy "Team can see orders" on public.orders for select to authenticated
@@ -383,7 +341,6 @@ drop policy if exists "Team can update orders" on public.orders;
 create policy "Team can update orders" on public.orders for update to authenticated
   using (public.staff_can_any(array['orders','payments'])) with check (public.staff_can_any(array['orders','payments']));
 
--- GCash payments and screenshots
 drop policy if exists "Owner can see payments" on public.gcash_payments;
 drop policy if exists "Team can see payments" on public.gcash_payments;
 create policy "Team can see payments" on public.gcash_payments for select to authenticated using (public.staff_can('payments'));
@@ -396,7 +353,6 @@ drop policy if exists "Team can view screenshots" on storage.objects;
 create policy "Team can view screenshots" on storage.objects for select to authenticated
   using (bucket_id = 'gcash-proofs' and public.staff_can('payments'));
 
--- Expenses: read for Accounting, Reports, Analytics; change only for Accounting
 drop policy if exists "Owner manages expenses" on public.expenses;
 drop policy if exists "Team can see expenses" on public.expenses;
 create policy "Team can see expenses" on public.expenses for select to authenticated
@@ -409,7 +365,6 @@ create policy "Team changes expenses" on public.expenses for update to authentic
 drop policy if exists "Team removes expenses" on public.expenses;
 create policy "Team removes expenses" on public.expenses for delete to authenticated using (public.staff_can('accounting'));
 
--- Feedback
 drop policy if exists "Owner can see feedback" on public.feedback;
 drop policy if exists "Team can see feedback" on public.feedback;
 create policy "Team can see feedback" on public.feedback for select to authenticated using (public.staff_can('feedback'));
@@ -418,7 +373,6 @@ drop policy if exists "Team can update feedback" on public.feedback;
 create policy "Team can update feedback" on public.feedback for update to authenticated
   using (public.staff_can('feedback')) with check (public.staff_can('feedback'));
 
--- Stock
 drop policy if exists "Owner adds stock" on public.stock;
 drop policy if exists "Team adds stock" on public.stock;
 create policy "Team adds stock" on public.stock for insert to authenticated with check (public.staff_can('inventory'));
@@ -430,13 +384,11 @@ drop policy if exists "Owner removes stock" on public.stock;
 drop policy if exists "Team removes stock" on public.stock;
 create policy "Team removes stock" on public.stock for delete to authenticated using (public.staff_can('inventory'));
 
--- Store settings
 drop policy if exists "Owner changes settings" on public.settings;
 drop policy if exists "Team changes settings" on public.settings;
 create policy "Team changes settings" on public.settings for update to authenticated
   using (public.staff_can('settings')) with check (public.staff_can('settings'));
 
--- Activity log: anyone on the team writes their own entries; only Activity log access can read
 drop policy if exists "Owner reads the log" on public.activity_log;
 drop policy if exists "Team reads the log" on public.activity_log;
 create policy "Team reads the log" on public.activity_log for select to authenticated using (public.staff_can('activity'));
@@ -445,7 +397,6 @@ drop policy if exists "Team writes the log" on public.activity_log;
 create policy "Team writes the log" on public.activity_log for insert to authenticated
   with check (public.is_team() and actor = coalesce(auth.jwt() ->> 'email', ''));
 
--- Log changes to the team
 create or replace function public.log_staff_change() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare who text := coalesce(auth.jwt() ->> 'email', 'system');
@@ -462,18 +413,11 @@ end $$;
 drop trigger if exists staff_log on public.staff;
 create trigger staff_log after insert or update or delete on public.staff for each row execute function public.log_staff_change();
 
--- =====================================================================
--- Display names for logins (Supabase → Authentication → Users)
--- Team members get the name you typed in admin → Team, now and whenever
--- you change it, even if you create their login later.
--- The owner's name can be changed in admin → Team → "Your display name".
--- =====================================================================
 create or replace function public.name_meta(p_name text) returns jsonb
 language sql immutable as $$
   select jsonb_build_object('display_name', p_name, 'full_name', p_name, 'name', p_name)
 $$;
 
--- When a team member is added or renamed, update their login's display name
 create or replace function public.sync_staff_display_name() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -486,7 +430,6 @@ drop trigger if exists staff_display_name on public.staff;
 create trigger staff_display_name after insert or update of name on public.staff
   for each row execute function public.sync_staff_display_name();
 
--- When you create a login in Supabase for someone already on the team, give it their name
 create or replace function public.name_new_login() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare n text;
@@ -501,7 +444,6 @@ drop trigger if exists name_new_login on auth.users;
 create trigger name_new_login before insert on auth.users
   for each row execute function public.name_new_login();
 
--- Fill in names for logins that already exist (doesn't overwrite a name you already set)
 update auth.users u
    set raw_user_meta_data = coalesce(u.raw_user_meta_data, '{}'::jsonb) || public.name_meta(s.name)
   from public.staff s

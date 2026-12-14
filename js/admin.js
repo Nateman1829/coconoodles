@@ -1430,15 +1430,15 @@
     v.innerHTML = (S.set.error ? '<p class="form-error">' + esc(S.set.error) + '</p>' : '') +
       '<form id="set-form" novalidate>' +
       '<div class="panel pause-panel' + (paused ? ' is-paused' : '') + '"><div class="panel-head"><div><h2>' + (paused ? 'Online orders are paused' : 'Taking online orders') + '</h2>' +
-      '<p>' + (paused ? 'Customers can see the menu but can’t check out. Turn this off when you’re ready again.' : 'Pause when you run out, take a day off, or are too busy. The menu stays visible.') + '</p></div>' +
+      '</div>' +
       '<label class="tgl switch-lg"><input type="checkbox" id="s-paused"' + (paused ? ' checked' : '') + '><span aria-hidden="true"></span><span class="sr-only">Pause online orders</span></label></div>' +
       '<div class="field"><label for="s-pmsg">Message for customers while paused <span class="opt">(optional)</span></label><input id="s-pmsg" maxlength="200" value="' + esc(val('paused_message', '')) + '" placeholder="e.g. Back tomorrow at 10 AM!"></div></div>' +
-      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>Store hours</h2><p>Philippine time. Orders placed outside these hours are marked for when you open.</p></div></div>' +
+      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>Store hours</h2></div></div>' +
       '<div class="field-grid"><div class="field"><label for="s-open">Opens</label><select id="s-open">' + hourOpts(val('open_hour', c.hours.open), 0, 23) + '</select></div>' +
       '<div class="field"><label for="s-close">Closes</label><select id="s-close">' + hourOpts(val('close_hour', c.hours.close), 1, 24) + '</select></div></div></div>' +
       '<div class="panel"><div class="panel-head"><div><h2>Contact</h2><p>Shown on the website and in order emails.</p></div></div>' +
       '<div class="field"><label for="s-phone">Call or text number</label><input id="s-phone" inputmode="tel" maxlength="30" value="' + esc(val('phone', c.phone)) + '"></div></div></div>' +
-      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>GCash</h2><p>Where customers send payment.</p></div></div>' +
+      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>GCash</h2></div></div>' +
       '<div class="field"><label for="s-gcash">GCash number</label><input id="s-gcash" inputmode="tel" maxlength="30" value="' + esc(val('gcash_number', c.gcashNumber)) + '"></div>' +
       '<div class="field"><label for="s-gname">Account name <span class="opt">(optional, helps customers check they’re sending to you)</span></label><input id="s-gname" maxlength="80" value="' + esc(val('gcash_name', '')) + '" placeholder="e.g. N. Aguisanda"></div></div>' +
       '<div class="panel"><div class="panel-head"><div><h2>Delivery</h2><p>Area and fee shown at checkout.</p></div></div>' +
@@ -1624,25 +1624,18 @@
     if (!CM.cloud.enabled()) { v.innerHTML = needsDb('Team'); return; }
     if (!S.team.list) { v.innerHTML = '<div class="panel"><p class="empty">Loading your team…</p></div>'; loadTeam().then(function () { if (S.view === 'team') renderTeam(); }); return; }
     var list = S.team.list;
-    var adminUrl = new URL('admin.html', location.href).toString();
     var myName = (S.access && S.access.name) || '';
     v.innerHTML = (S.team.error ? '<p class="form-error">' + esc(S.team.error) + '</p>' : '') +
       '<div class="panel"><form id="me-form" class="me-form" novalidate><div class="field"><label for="me-name">Your display name <span class="opt">(owner · ' + esc((S.access && S.access.email) || '') + ')</span></label>' +
       '<input id="me-name" maxlength="60" value="' + esc(myName) + '" placeholder="e.g. Nathan Aguisanda"></div>' +
-      '<button type="submit" class="btn btn-outline">Save name</button></form>' +
-      '<p class="sub-note">Shown at the top of the admin and in the Display name column under Supabase → Authentication → Users. Team members get the name you give them below.</p></div>' +
-      '<div class="panel"><div class="panel-head"><div><h2>Your team</h2><p>Each person signs in with their own email and only sees the sections you tick. You (the owner) always have full access.</p></div>' +
+      '<button type="submit" class="btn btn-outline">Save name</button></form></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>Your team</h2></div>' +
       '<button type="button" class="btn" data-team-add>Add team member</button></div>' +
       (list.length ? '<div class="seg team-mode" role="group" aria-label="Team view">' +
         '<button type="button" class="' + (S.team.mode !== 'cards' ? 'on' : '') + '" data-team-mode="grid">Permission grid</button>' +
         '<button type="button" class="' + (S.team.mode === 'cards' ? 'on' : '') + '" data-team-mode="cards">People</button></div>' +
         (S.team.mode === 'cards' ? teamCards(list) : permGrid(list))
-        : '<p class="empty">No team members yet. Add a cashier, a kitchen helper or a manager and choose what they can open.</p>') + '</div>' +
-      '<div class="panel"><div class="panel-head"><div><h2>How to give someone a login</h2><p>Supabase handles passwords, so this takes two steps.</p></div></div>' +
-      '<ol class="team-steps"><li><b>Add them here</b> with their email and the sections they need.</li>' +
-      '<li>In <b>Supabase → Authentication → Users</b>, click <b>Add user → Create new user</b>. Enter the same email and a password, and tick <b>Auto Confirm User</b>.</li>' +
-      '<li>Give them the password and this link: <a href="' + esc(adminUrl) + '">' + esc(adminUrl.replace(/^https?:\/\//, '')) + '</a></li></ol>' +
-      '<p class="sub-note">To stop someone’s access right away, click <b>Turn off</b>. They lose access the next time the page loads or changes anything.</p></div>';
+        : '<p class="empty">No team members yet. Add a cashier, a kitchen helper or a manager and choose what they can open.</p>') + '</div>';
     bindGrid(list);
     $$('[data-team-mode]').forEach(function (b) { b.onclick = function () {
       var go = function () { S.team.dirty = false; S.team.mode = b.dataset.teamMode; renderTeam(); };

@@ -517,3 +517,10 @@ td .sub { display: block; color: var(--muted); font-size: 13px; }
 
 .perm-grid .pg-act { padding-left: 10px; padding-right: 10px; border-right: 1px solid #F0E8D8; }
 .pg-no { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 50%; background: #EFEBE2; color: var(--muted); cursor: help; }
+
+/* Tabs for grouped pages (Sales & reports) */
+.view-tabs { margin: -4px 0 18px; }
+.view-tabs[hidden] { display: none; }
+.view-tabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 16px; border-radius: 999px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); font-weight: 600; font-size: 14.5px; text-decoration: none; }
+.view-tabs a:hover { border-color: var(--ink); }
+.view-tabs a.on { background: var(--ink); border-color: var(--ink); color: var(--cream); }

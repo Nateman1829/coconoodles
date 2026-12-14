@@ -1597,7 +1597,13 @@
     return Object.keys(PRESETS).filter(function (k) { return PRESETS[k].sections.slice().sort().join(',') === key; })[0] || 'custom';
   }
   function applyAccess() {
-    $$('[data-nav]').forEach(function (a) { a.hidden = !can(a.dataset.nav); });
+    $$('[data-nav]').forEach(function (a) {
+      if (a.dataset.group) {
+        var allowed = a.dataset.group.split(' ').filter(can);
+        a.hidden = !allowed.length;
+        if (allowed.length) a.setAttribute('href', '#' + allowed[0]);
+      } else a.hidden = !can(a.dataset.nav);
+    });
     var a = S.access || {};
     $('#admin-chip').textContent = a.role === 'owner' ? (a.name || 'Owner') : a.name;
     $('#admin-chip').title = a.role === 'owner' ? (a.email || '') + ' · Owner, full access' : (a.email || '') + ' · Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
@@ -1822,11 +1828,22 @@
   }
 
   // ---------------- Router ----------------
+  var TAB_GROUPS = [{ id: 'money', title: 'Sales & reports', views: ['accounting', 'analytics', 'reports'] }];
   function renderView() {
     var v = VIEWS[S.view] ? S.view : 'dashboard';
-    $('#view-title').textContent = VIEWS[v].title;
+    var group = TAB_GROUPS.filter(function (g) { return g.views.indexOf(v) >= 0; })[0];
+    $('#view-title').textContent = group ? group.title : VIEWS[v].title;
     $('#view-sub').textContent = VIEWS[v].sub;
-    $$('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === v); if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $$('[data-nav]').forEach(function (a) {
+      var on = a.dataset.nav === v || (a.dataset.group || '').split(' ').indexOf(v) >= 0;
+      a.classList.toggle('on', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    var tabs = $('#view-tabs'), shown = group ? group.views.filter(can) : [];
+    tabs.hidden = shown.length < 2;
+    tabs.innerHTML = shown.length < 2 ? '' : shown.map(function (t) {
+      return '<a href="#' + t + '" class="' + (t === v ? 'on' : '') + '"' + (t === v ? ' aria-current="page"' : '') + '>' + esc(VIEWS[t].title) + '</a>';
+    }).join('');
     $('#view').onclick = null; $('#view').onchange = null;
     ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, customers: renderCustomers, feedback: renderFeedback, products: renderProducts, inventory: renderInventory,
       accounting: renderAccounting, analytics: renderAnalytics, reports: renderReports, activity: renderActivity, settings: renderSettings, team: renderTeam })[v]();

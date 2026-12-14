@@ -345,11 +345,14 @@
       o.createdAt = d.toISOString();
       o.status = 'pending';
       o.history = [{ status: 'pending', at: o.createdAt }];
-      list.push(o);
-      write(KEYS.orders, list);
-      // Save to the database too (best effort; the order email has already been sent)
-      if (!cloud.enabled()) return later(o);
-      return cloud.insertOrder(orderToRow(o)).then(function () { o.saved = 'cloud'; return o; }, function () { return o; });
+      var keep = function () { list.push(o); write(KEYS.orders, list); return o; };
+      if (!cloud.enabled()) return later(keep());
+      // Save to the database first: it checks stock and refuses items that just sold out
+      return cloud.insertOrder(orderToRow(o)).then(function () { o.saved = 'cloud'; return keep(); }, function (err) {
+        var m = /OUT_OF_STOCK:([\w-]+)/.exec((err && err.message) || '');
+        if (m) { var e = new Error('Out of stock'); e.code = 'OUT_OF_STOCK'; e.productId = m[1]; throw e; }
+        return keep();   // database unreachable: the order email still reaches the shop
+      });
     },
     updateOrderStatus: function (id, status) {
       if (cloudReady() && cloudOrderIds[id]) {
@@ -440,7 +443,7 @@
       address: o.fulfillment.type === 'delivery' ? String(o.fulfillment.address || '').slice(0, 300) : null,
       notes: o.notes ? String(o.notes).slice(0, 500) : null,
       payment_method: o.payment.method === 'gcash' ? 'gcash' : 'cod', payment_status: 'unpaid', status: 'pending',
-      total: o.total, scheduled_for: o.scheduledFor || null, history: o.history || [],
+      total: o.total, delivery_fee: o.deliveryFee || 0, scheduled_for: o.scheduledFor || null, history: o.history || [],
       items: (o.items || []).map(function (i) {
         return { productId: i.productId, name: i.name, price: i.price, qty: i.qty, options: i.options || {}, optionsText: i.optionsText || '', lineTotal: i.lineTotal };
       })
@@ -455,7 +458,7 @@
       fulfillment: { type: r.fulfillment, address: r.address || '' },
       notes: r.notes || '', items: items,
       itemCount: items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0),
-      subtotal: Number(r.total) || 0, total: Number(r.total) || 0,
+      subtotal: (Number(r.total) || 0) - (Number(r.delivery_fee) || 0), deliveryFee: Number(r.delivery_fee) || 0, total: Number(r.total) || 0,
       payment: { method: r.payment_method, status: r.payment_status },
       schedule: r.scheduled_for && r.scheduled_for !== 'As soon as possible' ? 'next-open' : 'now',
       scheduledFor: r.scheduled_for || 'As soon as possible'
@@ -467,6 +470,36 @@
   }
   function expenseFromRow(r) {
     return { id: 'db-' + r.id, source: 'admin', name: r.name, category: r.category || '', amount: Number(r.amount) || 0, date: r.spent_on, notes: r.notes || '' };
+  }
+
+
+  // ---------- Store settings (from the database; defaults are in CONFIG) ----------
+  var settings = { paused: false, pausedMessage: '', gcashName: '', loaded: false };
+  function applySettings(r) {
+    if (!r) return settings;
+    CONFIG.hours.open = Number(r.open_hour); CONFIG.hours.close = Number(r.close_hour);
+    CONFIG.phone = r.phone || CONFIG.phone; CONFIG.gcashNumber = r.gcash_number || CONFIG.gcashNumber;
+    CONFIG.delivery.area = r.delivery_area || CONFIG.delivery.area; CONFIG.delivery.fee = Number(r.delivery_fee) || 0;
+    settings.paused = !!r.orders_paused; settings.pausedMessage = r.paused_message || ''; settings.gcashName = r.gcash_name || '';
+    settings.loaded = true; settings.row = r;
+    return settings;
+  }
+  function loadSettings() {
+    if (!cloud.enabled()) return Promise.resolve(settings);
+    return cloud.getSettings().then(applySettings).catch(function () { return settings; });
+  }
+  // Stock: { productId: { qty, low_at, tracked } }
+  var stock = {};
+  function loadStock() {
+    if (!cloud.enabled()) return Promise.resolve(stock);
+    return cloud.listStock().then(function (rows) {
+      stock = {}; (rows || []).forEach(function (r) { stock[r.product_id] = { qty: r.qty, low_at: r.low_at, tracked: r.tracked }; });
+      return stock;
+    }).catch(function () { return stock; });
+  }
+  function stockLeft(productId) {   // null = not tracked (unlimited)
+    var s = stock[productId];
+    return s && s.tracked ? s.qty : null;
   }
 
   // ---------- Cart (this browser only) ----------
@@ -600,11 +633,12 @@
   }
   function hourText(h) { return (h % 12 || 12) + ' ' + (h >= 12 ? 'PM' : 'AM'); }
   var hours = {
-    text: hourText(CONFIG.hours.open) + ' to ' + hourText(CONFIG.hours.close),
+    text: function () { return hourText(CONFIG.hours.open) + ' to ' + hourText(CONFIG.hours.close % 24); },
+    hourText: hourText,
     status: function (d) {
       var m = manilaNow(d), mins = m.getHours() * 60 + m.getMinutes();
       var open = CONFIG.hours.open * 60, close = CONFIG.hours.close * 60;
-      if (mins >= open && mins < close) return { open: true, label: 'Open now', detail: 'until ' + hourText(CONFIG.hours.close) };
+      if (mins >= open && mins < close) return { open: true, label: 'Open now', detail: 'until ' + hourText(CONFIG.hours.close % 24) };
       var when = hourText(CONFIG.hours.open) + (mins < open ? ' today' : ' tomorrow');
       return { open: false, label: 'Closed now', detail: 'opens ' + when, opensAt: when };
     }
@@ -618,7 +652,7 @@
       '', 'Items: ' + o.itemCount, 'Total: ₱' + o.total, '',
       'Name: ' + o.customer.name,
       'Contact: ' + o.customer.phone,
-      o.fulfillment.type === 'delivery' ? 'Delivery to: ' + o.fulfillment.address + ' (free delivery)' : 'For pickup',
+      o.fulfillment.type === 'delivery' ? 'Delivery to: ' + o.fulfillment.address + (o.deliveryFee ? ' (delivery fee ₱' + o.deliveryFee + ', included in total)' : ' (free delivery)') : 'For pickup',
       o.scheduledFor ? 'When: ' + o.scheduledFor : '',
       'Payment: ' + paymentLabel(o.payment.method) + (o.payment.method === 'gcash' ? ' (customer will send ₱' + o.total + ' to ' + CONFIG.gcashNumber + ' and text the reference number)' : ''),
       o.notes ? 'Instructions: ' + o.notes : ''
@@ -798,6 +832,24 @@
       });
     },
     listOrders: function () { return cloud.ownerFetch('orders?select=*&order=created_at.desc&limit=2000'); },
+    newOrdersSince: function (iso) {
+      return cloud.ownerFetch('orders?select=id,created_at,customer_name,total,fulfillment&order=created_at.asc&created_at=gt.' + encodeURIComponent(iso));
+    },
+    publicGet: function (path) {
+      return fetch(cloud.base() + '/rest/v1/' + path, { headers: cloud.headers(null), cache: 'no-store' })
+        .then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); });
+    },
+    getSettings: function () { return cloud.publicGet('settings?select=*&id=eq.1').then(function (r) { return r && r[0] ? r[0] : null; }); },
+    saveSettings: function (patch) { return cloud.ownerFetch('settings?id=eq.1', { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); },
+    listStock: function () { return cloud.publicGet('stock?select=*'); },
+    saveStock: function (row) {
+      return cloud.ownerFetch('stock?on_conflict=product_id', { method: 'POST', body: row, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+    },
+    log: function (action, target, details) {
+      if (!cloudReady()) return Promise.resolve();
+      return cloud.ownerFetch('activity_log', { method: 'POST', body: { action: String(action).slice(0, 60), target: target ? String(target).slice(0, 80) : null, details: details ? String(details).slice(0, 500) : null }, headers: { Prefer: 'return=minimal' } }).catch(function () {});
+    },
+    listActivity: function (limit) { return cloud.ownerFetch('activity_log?select=*&order=created_at.desc&limit=' + (limit || 300)); },
     getOrder: function (id) {
       return cloud.ownerFetch('orders?select=*&id=eq.' + encodeURIComponent(id)).then(function (rows) {
         if (!rows || !rows[0]) throw new Error('Order not found'); return rows[0];
@@ -865,6 +917,13 @@
   };
 
   window.CM = {
+    settings: settings,
+    loadSettings: loadSettings,
+    applySettings: applySettings,
+    loadStock: loadStock,
+    stockLeft: stockLeft,
+    stock: function () { return stock; },
+    logActivity: function (a, t, d) { return cloud.log(a, t, d); },
     unitPrice: unitPrice,
     priceLabel: priceLabel,
     hasSizes: hasSizes,

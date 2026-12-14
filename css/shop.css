@@ -384,3 +384,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
   .stars label { width: 44px; height: 44px; }
   .stars label svg { width: 32px; height: 32px; }
 }
+
+/* Stock and paused orders */
+.low-tag { position: absolute; right: 10px; bottom: 10px; padding: 4px 10px; border-radius: 999px; background: #E0A93B; color: #1E2A1B; font-size: 12.5px; font-weight: 700; }
+.pause-banner { margin: 10px 0 0; padding: 10px 14px; border-radius: 14px; background: #FBEDE7; border: 1.5px solid #EBC3B4; color: #7A2412; font-weight: 600; }

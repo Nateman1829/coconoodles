@@ -53,10 +53,15 @@
     dashboard: { title: 'Dashboard', sub: 'Your business at a glance' },
     orders: { title: 'Orders', sub: 'Review, confirm and update customer orders' },
     payments: { title: 'GCash payments', sub: 'Reference numbers and screenshots sent by customers' },
+    customers: { title: 'Customers', sub: 'Who orders from you, how often and what they like' },
     feedback: { title: 'Feedback', sub: 'Star ratings, comments and ideas from customers' },
     products: { title: 'Products', sub: 'Manage the menu customers see' },
+    inventory: { title: 'Inventory', sub: 'Stock left for each product' },
     accounting: { title: 'Accounting', sub: 'Sales, expenses and profit' },
-    reports: { title: 'Reports', sub: 'Filter by date and export' }
+    analytics: { title: 'Analytics', sub: 'Trends, busy hours and best sellers' },
+    reports: { title: 'Reports', sub: 'Filter by date and export' },
+    activity: { title: 'Activity log', sub: 'Everything that happened, and who did it' },
+    settings: { title: 'Settings', sub: 'Hours, contact, GCash, delivery and pausing orders' }
   };
   var S = {
     orders: [], expenses: [], products: [], categories: [],
@@ -84,6 +89,7 @@
       badge.hidden = !pending; badge.textContent = pending;
       refreshPayments();
       refreshFeedback();
+      if (CM.cloud.enabled() && CM.cloud.session()) return Promise.all([refreshStock(), CM.loadSettings().then(renderPauseChip)]);
     }); });
   }
 
@@ -156,6 +162,7 @@
       if (r) {
         var id = r.closest('[data-fb]').dataset.fb; r.disabled = true;
         CM.cloud.setFeedbackStatus(id, 'read').then(function () {
+          CM.logActivity('Feedback marked read', null, 'Feedback #' + id);
           (S.fb.list || []).forEach(function (x) { if (String(x.id) === id) x.status = 'read'; });
           setFbBadge(); renderFeedback();
         }).catch(function (err) { r.disabled = false; toast('Could not update: ' + (err.message || 'try again')); });
@@ -249,6 +256,7 @@
         set.disabled = true;
         CM.cloud.setPaymentStatus(id, st).then(function () {
           if (p) p.status = st;
+          CM.logActivity('GCash payment ' + st, p ? p.order_id : null, p ? 'Ref. ' + (p.reference || '–') + ' · ' + peso(p.amount || 0) : null);
           var local = p && S.orders.filter(function (o) { return o.id === p.order_id; })[0];
           return (local && st === 'verified' && local.payment.status !== 'paid') ? CM.api.setPaymentStatus(local.id, 'paid').then(load) : null;
         }).then(function () {
@@ -293,6 +301,7 @@
       var max = 0;
       series.forEach(function (s) { s.values.forEach(function (v) { if (v > max) max = v; }); });
       max = niceMax(max || (opts.money ? 1000 : 4));
+      if (!opts.money && max < 4) max = 4;   // whole-number ticks for small counts
       var n = labels.length, g = series.length;
       var band = iw / Math.max(n, 1);
       var bw = Math.max(2, Math.min(28, band * 0.7 / g));
@@ -393,6 +402,10 @@
     var prod = productStats(o.filter(function (x) { return x.status !== 'cancelled' && inRange(x.createdAt, r30.from, r30.to); }));
 
     var html = '';
+    if (CM.settings.paused) html += '<div class="callout callout-warn"><span><b>Online orders are paused</b><br>Customers can’t check out right now.</span><a class="btn" href="#settings">Open settings</a></div>';
+    var lowList = S.inv.stock ? S.products.filter(function (p) { var st = stockState(p).id; return st === 'low' || st === 'out'; }) : [];
+    if (lowList.length) html += '<div class="callout callout-warn"><span><b>' + lowList.length + (lowList.length === 1 ? ' product is' : ' products are') + ' low or out of stock</b><br>' +
+      lowList.map(function (p) { var s = S.inv.stock[p.id]; return esc(p.name) + ': ' + (s.qty <= 0 ? 'out' : s.qty + ' left'); }).join(' · ') + '</span><a class="btn" href="#inventory">Restock</a></div>';
     if (pending) html += '<div class="callout"><span><b>' + pending + ' new ' + (pending === 1 ? 'order is' : 'orders are') + ' waiting</b><br>Review and confirm them so customers know their order is coming.</span><a class="btn" href="#orders" data-goto-status="pending">Review pending orders</a></div>';
     html += '<div class="kpis">' +
       kpi('Total orders', o.length, 'All time', '', '#orders', null) +
@@ -495,17 +508,19 @@
         return '<option value="' + s.id + '"' + (s.id === o.status ? ' selected' : '') + '>' + esc(CM.statusLabel(s.id, o.fulfillment.type)) + '</option>';
       }).join('') + '</select></label></div>' +
       '<div class="row">' + (done ? '' : '<button type="button" class="btn btn-danger btn-small" data-cancel>Cancel order</button>') +
-      '<button type="button" class="btn btn-outline btn-small" data-pay>' + (o.payment.status === 'paid' ? 'Mark as unpaid' : 'Mark as paid') + '</button></div></div>' +
+      '<button type="button" class="btn btn-outline btn-small" data-pay>' + (o.payment.status === 'paid' ? 'Mark as unpaid' : 'Mark as paid') + '</button>' +
+      '<button type="button" class="btn btn-outline btn-small" data-print>Print slip</button></div></div>' +
       '<div class="d-sec"><h3>Customer</h3><p><b>' + esc(o.customer.name) + '</b></p><p><a href="tel:' + esc(o.customer.phone.replace(/\s/g, '')) + '">' + esc(o.customer.phone) + '</a> · <a href="sms:' + esc(o.customer.phone.replace(/\s/g, '')) + '">Text</a></p></div>' +
       '<div class="d-sec"><h3>' + (o.fulfillment.type === 'delivery' ? 'Delivery' : 'Pickup') + '</h3><p>' + (o.fulfillment.type === 'delivery' ? esc(o.fulfillment.address) : 'Customer picks up at the stall') + '</p>' +
       (o.schedule === 'next-open' ? '<p style="margin-top:6px"><b>When:</b> ' + esc(o.scheduledFor) + ' (ordered while closed)</p>' : '') +
       (o.notes ? '<p style="margin-top:6px"><b>Instructions:</b> ' + esc(o.notes) + '</p>' : '') + '</div>' +
       '<div class="d-sec"><h3>Items (' + o.itemCount + ')</h3><div class="d-items">' + o.items.map(function (i) {
         return '<div class="d-item"><img src="' + esc(i.image) + '" alt=""><div><b>' + i.qty + ' × ' + esc(i.name) + '</b><small>' + esc(i.optionsText || '') + '</small><small>' + peso(i.price) + ' each</small></div><b>' + peso(i.lineTotal) + '</b></div>';
-      }).join('') + '</div><div class="d-total"><span>Total</span><span>' + peso(o.total) + '</span></div></div>' +
+      }).join('') + '</div>' + (o.deliveryFee ? '<div class="d-fee"><span>Delivery fee</span><span>' + peso(o.deliveryFee) + '</span></div>' : '') +
+      '<div class="d-total"><span>Total</span><span>' + peso(o.total) + '</span></div></div>' +
       '<div class="d-sec"><h3>Payment</h3><p>' + esc(CM.paymentLabel(o.payment.method)) + ' · <span class="pay-' + o.payment.status + '">' + (o.payment.status === 'paid' ? 'Paid' : 'Unpaid') + '</span></p>' +
       (o.payment.reference ? '<p style="margin-top:4px"><b>GCash ref.:</b> ' + esc(o.payment.reference) + (o.payment.senderName ? ' · from ' + esc(o.payment.senderName) : '') + '</p>' : '') +
-      (o.payment.method === 'gcash' ? '<p class="sub" style="color:var(--muted);font-size:13px;margin-top:4px">Online GCash payment and verification will connect here once the backend is ready.</p>' : '') + '</div>' +
+      (o.payment.method === 'gcash' && !o.payment.reference ? '<p class="sub" style="color:var(--muted);font-size:13px;margin-top:4px">No GCash reference yet. It shows here, and under GCash payments, once the customer sends it.</p>' : '') + '</div>' +
       '<div class="d-sec"><h3>Status history</h3><ol class="timeline">' + (o.history || []).map(function (h) {
         return '<li><span>' + esc(CM.statusLabel(h.status, o.fulfillment.type)) + '</span><span>' + fmt.dateTime(h.at) + '</span></li>';
       }).join('') + '</ol></div>';
@@ -519,6 +534,7 @@
     if ($('[data-cancel]', body)) $('[data-cancel]', body).onclick = function () {
       confirmBox('Cancel order <b>' + esc(o.id) + '</b> from ' + esc(o.customer.name) + '? The customer should be told by call or text.', 'Cancel order', true).then(function (ok) { if (ok) setStatus(o.id, 'cancelled'); });
     };
+    $('[data-print]', body).onclick = function () { printSlip(o); };
     $('[data-pay]', body).onclick = function () {
       CM.api.setPaymentStatus(o.id, o.payment.status === 'paid' ? 'unpaid' : 'paid').then(refreshAfterChange(o.id, 'Payment updated'));
     };
@@ -652,7 +668,7 @@
         $('#pub-go', body).onclick = function () {
           var btn = this; btn.disabled = true; btn.textContent = 'Publishing…';
           $('#pub-err', body).hidden = true;
-          CM.publisher.publish(function (t) { $('#pub-step', body).textContent = t; }).then(load).then(function () {
+          CM.publisher.publish(function (t) { $('#pub-step', body).textContent = t; }).then(function () { CM.logActivity('Menu published', null, S.products.length + ' products'); }).then(load).then(function () {
             closeOverlay($('#modal')); renderView();
             toast('Menu published! Customers will see it in about 1–2 minutes.');
           }).catch(function (ex) {
@@ -869,7 +885,7 @@
       if (!d) return;
       var x = S.expenses.filter(function (y) { return y.id === d.dataset.expDel; })[0];
       confirmBox('Delete the expense <b>' + esc(x.name) + '</b> (' + peso(x.amount) + ')?', 'Delete expense', true).then(function (ok) {
-        if (ok) CM.api.deleteExpense(x.id).then(load).then(function () { renderView(); toast('Expense deleted'); });
+        if (ok) CM.api.deleteExpense(x.id).then(function () { CM.logActivity('Expense deleted', x.name, peso(x.amount) + ' · ' + x.category); }).then(load).then(function () { renderView(); toast('Expense deleted'); });
       });
     };
   }
@@ -889,7 +905,7 @@
       var err = $('#e-err');
       if (!name || !(amount > 0) || !date) { err.textContent = 'Please enter a name, an amount above ₱0 and a date.'; err.hidden = false; return; }
       CM.api.addExpense({ name: name, category: $('#e-cat').value, amount: amount, date: date, notes: $('#e-notes').value.trim() })
-        .then(load).then(function () { renderView(); toast('Expense added: ' + name + ' · ' + peso(amount)); });
+        .then(function () { CM.logActivity('Expense added', name, peso(amount) + ' · ' + $('#e-cat').value); }).then(load).then(function () { renderView(); toast('Expense added: ' + name + ' · ' + peso(amount)); });
     };
   }
   function expenseTable(list) {
@@ -1051,6 +1067,482 @@
     toast('CSV downloaded');
   }
 
+  // ================= Admin upgrades: live alerts, inventory, analytics, settings, customers, slips, activity =================
+  function needsDb(title) {
+    return '<div class="panel"><div class="panel-head"><div><h2>' + esc(title) + ' needs the database</h2>' +
+      '<p>This page works once you are signed in with your Supabase owner account.</p></div></div></div>';
+  }
+  function hasInputFocus() { var a = document.activeElement; return !!(a && $('#view').contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); }
+  function delta(now, before) {
+    if (!before) return now ? '<span class="delta up">New</span>' : '<span class="delta">–</span>';
+    var d = Math.round((now - before) / before * 100);
+    return '<span class="delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">' + (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + Math.abs(d) + '% vs previous</span>';
+  }
+  function phoneKey(p) { var d = String(p || '').replace(/\D/g, ''); if (d.indexOf('63') === 0 && d.length === 12) d = '0' + d.slice(2); return d; }
+  function hourLabel(h) { return CM.hours.hourText(h % 24); }
+
+  // ---------------- Live order alerts ----------------
+  var LIVE = { on: readPref('cm.admin.alerts', true), timer: null, seenIds: {}, unseen: 0, audio: null, busy: false };
+  function beep() {
+    try {
+      var ctx = LIVE.audio || (LIVE.audio = new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === 'suspended') ctx.resume();
+      [0, 0.22].forEach(function (t, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = i ? 1046 : 784;
+        g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+        g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.2);
+        o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.22);
+      });
+    } catch (e) {}
+  }
+  // Browsers only allow sound after a click, so the first click on the page unlocks it.
+  document.addEventListener('click', function unlock() {
+    try { LIVE.audio = LIVE.audio || new (window.AudioContext || window.webkitAudioContext)(); LIVE.audio.resume(); } catch (e) {}
+    document.removeEventListener('click', unlock);
+  });
+  function setTitleCount() {
+    var base = (VIEWS[S.view] || VIEWS.dashboard).title + ' · Admin · Coco Mogu';
+    document.title = (LIVE.unseen ? '(' + LIVE.unseen + ') ' : '') + base;
+  }
+  function seen() { if (!document.hidden && LIVE.unseen) { LIVE.unseen = 0; setTitleCount(); } }
+  document.addEventListener('visibilitychange', seen);
+  window.addEventListener('focus', seen);
+  function renderAlertToggle() {
+    var b = $('#alert-toggle');
+    if (!b) return;
+    b.classList.toggle('on', LIVE.on);
+    b.setAttribute('aria-pressed', String(LIVE.on));
+    b.title = LIVE.on ? 'New-order alerts are on (sound + pop-up). Click to turn off.' : 'New-order alerts are off. Click to turn on.';
+    $('span', b).textContent = LIVE.on ? 'Alerts on' : 'Alerts off';
+  }
+  function newOrdersArrived(rows) {
+    var n = rows.length;
+    LIVE.unseen += n;
+    if (LIVE.on) {
+      beep();
+      var r = rows[rows.length - 1];
+      toast(n === 1 ? 'New order from ' + (r.customer_name || 'a customer') + ' · ' + peso(Number(r.total) || 0) : n + ' new orders received');
+      if (document.hidden && window.Notification && Notification.permission === 'granted') {
+        try { new Notification('Coco Mogu: ' + (n === 1 ? 'new order' : n + ' new orders'), { body: n === 1 ? (r.customer_name || '') + ' · ' + peso(Number(r.total) || 0) + ' · ' + (r.fulfillment === 'delivery' ? 'Delivery' : 'Pickup') : 'Open the dashboard to review them.', icon: 'images/logo.png' }); } catch (e) {}
+      }
+    }
+    setTitleCount();
+    return load().then(function () {
+      if (!$('#drawer').hidden || !$('#modal').hidden || hasInputFocus()) return;
+      if (['dashboard', 'orders', 'customers', 'analytics', 'inventory'].indexOf(S.view) >= 0) renderView();
+    });
+  }
+  function pollOrders() {
+    if (LIVE.busy || $('#app').hidden || !CM.cloud.session()) return;
+    LIVE.busy = true;
+    // Look back 36 hours and compare with the orders already on screen, so an order
+    // from a phone whose clock is a little off is still caught.
+    CM.cloud.newOrdersSince(new Date(Date.now() - 36 * 3600e3).toISOString()).then(function (rows) {
+      var known = {}; S.orders.forEach(function (o) { known[o.id] = true; });
+      rows = (rows || []).filter(function (r) { return !known[r.id] && !LIVE.seenIds[r.id]; });
+      rows.forEach(function (r) { LIVE.seenIds[r.id] = true; });
+      if (rows.length) return newOrdersArrived(rows);
+    }).catch(function () {}).then(function () { LIVE.busy = false; });
+  }
+  function startLive() {
+    if (!CM.cloud.enabled() || LIVE.timer) return;
+    LIVE.timer = setInterval(pollOrders, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) pollOrders(); });
+  }
+  function stopLive() { clearInterval(LIVE.timer); LIVE.timer = null; }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#alert-toggle')) return;
+    LIVE.on = !LIVE.on; writePref('cm.admin.alerts', LIVE.on);
+    renderAlertToggle();
+    if (LIVE.on) {
+      beep();
+      if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
+      toast('New-order alerts on. Keep this tab open to hear them.');
+    } else toast('New-order alerts off');
+  });
+
+  // ---------------- Inventory ----------------
+  S.inv = { stock: null, error: '' };
+  function refreshStock() {
+    if (!CM.cloud.enabled()) return Promise.resolve();
+    return CM.loadStock().then(function (m) { S.inv.stock = m; S.inv.error = ''; setStockBadge(); }).catch(function (e) { S.inv.error = e.message || 'Could not load stock'; });
+  }
+  function stockState(p) {
+    var s = (S.inv.stock || {})[p.id];
+    if (!s || !s.tracked) return { id: 'untracked', label: 'Not tracked' };
+    if (s.qty <= 0) return { id: 'out', label: 'Out of stock' };
+    if (s.qty <= s.low_at) return { id: 'low', label: 'Low' };
+    return { id: 'ok', label: 'In stock' };
+  }
+  function setStockBadge() {
+    var n = S.products.filter(function (p) { var st = stockState(p).id; return st === 'low' || st === 'out'; }).length;
+    var b = $('#stock-badge'); if (!b) return;
+    b.hidden = !n; b.textContent = n;
+  }
+  function renderInventory() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) { v.innerHTML = needsDb('Inventory'); return; }
+    if (!S.inv.stock) { v.innerHTML = '<div class="panel"><p class="empty">Loading stock…</p></div>'; refreshStock().then(function () { if (S.view === 'inventory') renderInventory(); }); return; }
+    var st = S.inv.stock;
+    var rows = S.products.map(function (p) { return { p: p, s: st[p.id] || { qty: 0, low_at: 5, tracked: false }, state: stockState(p) }; });
+    var c = { tracked: 0, low: 0, out: 0 };
+    rows.forEach(function (r) { if (r.s.tracked) c.tracked++; if (r.state.id === 'low') c.low++; if (r.state.id === 'out') c.out++; });
+    v.innerHTML =
+      '<div class="kpis">' + kpi('Tracked products', c.tracked + ' of ' + rows.length, 'Untracked items never sell out') +
+      kpi('Running low', c.low, 'At or below their low mark', '', null, '#E0A93B') +
+      kpi('Out of stock', c.out, 'Shown as Sold out on the website', '', null, '#A3341A') + '</div>' +
+      (S.inv.error ? '<p class="form-error">' + esc(S.inv.error) + '</p>' : '') +
+      '<div class="panel"><div class="panel-head"><div><h2>Stock count</h2><p>Each order takes stock away automatically, and a cancelled order puts it back. Count servings: cups, packs or trays (any size).</p></div>' +
+      '<button type="button" class="btn btn-outline btn-small" data-inv-refresh>Refresh</button></div>' +
+      '<div class="table-wrap"><table class="inv-table"><thead><tr><th>Product</th><th>Track stock</th><th>In stock</th><th>Low at</th><th>Status</th><th></th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr data-inv="' + esc(r.p.id) + '"><td><div class="inv-prod"><img src="' + esc(r.p.image) + '" alt=""><span><b>' + esc(r.p.name) + '</b><span class="sub">' + esc(r.p.category) + '</span></span></div></td>' +
+          '<td data-label="Track stock"><label class="tgl"><input type="checkbox" data-f="tracked"' + (r.s.tracked ? ' checked' : '') + '><span aria-hidden="true"></span><span class="sr-only">Track stock for ' + esc(r.p.name) + '</span></label></td>' +
+          '<td data-label="In stock"><div class="stepper"><button type="button" data-step="-1" aria-label="One less">−</button><input type="number" min="0" max="100000" inputmode="numeric" data-f="qty" value="' + r.s.qty + '" aria-label="Stock for ' + esc(r.p.name) + '"><button type="button" data-step="1" aria-label="One more">+</button></div></td>' +
+          '<td data-label="Low at"><input class="input inv-low" type="number" min="0" max="100000" inputmode="numeric" data-f="low_at" value="' + r.s.low_at + '" aria-label="Low stock mark for ' + esc(r.p.name) + '"></td>' +
+          '<td data-label="Status"><span class="stock-pill s-' + r.state.id + '">' + r.state.label + '</span></td>' +
+          '<td class="inv-save"><button type="button" class="btn btn-small" data-inv-save disabled>Save</button></td></tr>';
+      }).join('') + '</tbody></table></div></div>';
+    function rowOf(el) { return el.closest('tr[data-inv]'); }
+    function dirty(tr) { $('[data-inv-save]', tr).disabled = false; tr.classList.add('dirty'); }
+    v.oninput = function (e) { var tr = rowOf(e.target); if (tr) dirty(tr); };
+    v.onchange = function (e) { var tr = rowOf(e.target); if (tr) dirty(tr); };
+    v.onclick = function (e) {
+      if (e.target.closest('[data-inv-refresh]')) { S.inv.stock = null; renderInventory(); return; }
+      var step = e.target.closest('[data-step]');
+      if (step) {
+        var tr = rowOf(step), inp = $('[data-f=qty]', tr);
+        inp.value = Math.max(0, (Number(inp.value) || 0) + Number(step.dataset.step));
+        if (!$('[data-f=tracked]', tr).checked) $('[data-f=tracked]', tr).checked = true;
+        dirty(tr); return;
+      }
+      var save = e.target.closest('[data-inv-save]');
+      if (!save) return;
+      var row = rowOf(save), id = row.dataset.inv;
+      var p = S.products.filter(function (x) { return x.id === id; })[0];
+      var qty = Math.round(Number($('[data-f=qty]', row).value)), low = Math.round(Number($('[data-f=low_at]', row).value));
+      if (!(qty >= 0) || !(low >= 0) || qty > 100000 || low > 100000) { toast('Enter whole numbers from 0 up'); return; }
+      var before = st[id] || { qty: 0, low_at: 5, tracked: false };
+      var next = { product_id: id, qty: qty, low_at: low, tracked: $('[data-f=tracked]', row).checked, updated_at: new Date().toISOString() };
+      save.disabled = true; save.textContent = 'Saving…';
+      CM.cloud.saveStock(next).then(function () {
+        st[id] = { qty: qty, low_at: low, tracked: next.tracked };
+        var parts = [];
+        if (before.tracked !== next.tracked) parts.push(next.tracked ? 'tracking on' : 'tracking off');
+        if (before.qty !== qty) parts.push('stock ' + before.qty + ' → ' + qty);
+        if (before.low_at !== low) parts.push('low at ' + before.low_at + ' → ' + low);
+        CM.logActivity('Stock updated', p ? p.name : id, parts.join(', ') || 'no change');
+        setStockBadge();
+        renderInventory();
+        toast('Saved: ' + (p ? p.name : id));
+      }).catch(function (err) { save.disabled = false; save.textContent = 'Save'; toast('Could not save: ' + (err.message || 'try again')); });
+    };
+  }
+
+  // ---------------- Analytics ----------------
+  S.an = { range: '30' };
+  function periodOf(key) {
+    var to = addDays(dayStart(new Date()), 1), from;
+    if (key === 'all') {
+      var first = S.orders.reduce(function (m, o) { return !m || o.createdAt < m ? o.createdAt : m; }, null);
+      from = first ? dayStart(first) : addDays(to, -30);
+    } else from = addDays(to, -Number(key));
+    var len = Math.max(1, Math.round((to - from) / 864e5));
+    return { from: from, to: to, days: len, prevFrom: addDays(from, -len), prevTo: from };
+  }
+  function renderAnalytics() {
+    var R = periodOf(S.an.range);
+    var live = S.orders.filter(function (o) { return o.status !== 'cancelled'; });
+    var cur = live.filter(function (o) { return inRange(o.createdAt, R.from, R.to); });
+    var prev = live.filter(function (o) { return inRange(o.createdAt, R.prevFrom, R.prevTo); });
+    var cancelled = S.orders.filter(function (o) { return o.status === 'cancelled' && inRange(o.createdAt, R.from, R.to); }).length;
+    var rev = function (l) { return sum(l, function (o) { return o.total; }); };
+    var items = function (l) { return sum(l, function (o) { return o.itemCount; }); };
+    var custs = function (l) { var m = {}; l.forEach(function (o) { m[phoneKey(o.customer.phone)] = (m[phoneKey(o.customer.phone)] || 0) + 1; }); return m; };
+    var cm = custs(cur), cKeys = Object.keys(cm), repeat = cKeys.filter(function (k) { return cm[k] > 1; }).length;
+    var expIn = function (from, to) { return sum(S.expenses.filter(function (x) { var d = new Date(x.date + 'T12:00:00'); return d >= from && d < to; }), function (x) { return x.amount; }); };
+    var expCur = expIn(R.from, R.to);
+    var avg = function (l) { return l.length ? Math.round(rev(l) / l.length) : 0; };
+
+    // time buckets: daily up to 31 days, weekly beyond
+    var weekly = R.days > 31, buckets = [];
+    for (var d = new Date(R.from); d < R.to; d = addDays(d, weekly ? 7 : 1)) buckets.push(new Date(d));
+    var bEnd = function (i) { return i + 1 < buckets.length ? buckets[i + 1] : R.to; };
+    var salesSeries = buckets.map(function (b, i) { return rev(cur.filter(function (o) { return inRange(o.createdAt, b, bEnd(i)); })); });
+    var expSeries = buckets.map(function (b, i) { return expIn(b, bEnd(i)); });
+
+    // peak hours (Philippine time) and weekdays
+    var phHour = function (iso) { return Number(new Date(iso).toLocaleString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', hour12: false })) % 24; };
+    var phDay = function (iso) { return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Date(iso).toLocaleString('en-US', { timeZone: 'Asia/Manila', weekday: 'short' })); };
+    var hours = {}; cur.forEach(function (o) { var h = phHour(o.createdAt); hours[h] = (hours[h] || 0) + 1; });
+    var hList = Object.keys(hours).map(Number);
+    var hFrom = Math.min.apply(null, hList.concat([CM.config.hours.open])), hTo = Math.max.apply(null, hList.concat([CM.config.hours.close - 1]));
+    var hourLabels = [], hourVals = [];
+    for (var h = hFrom; h <= hTo; h++) { hourLabels.push(hourLabel(h)); hourVals.push(hours[h] || 0); }
+    var wk = [0, 0, 0, 0, 0, 0, 0]; cur.forEach(function (o) { wk[phDay(o.createdAt)]++; });
+    var wkOrder = [1, 2, 3, 4, 5, 6, 0], wkNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    var peakH = hourVals.indexOf(Math.max.apply(null, hourVals)), peakD = wk.indexOf(Math.max.apply(null, wk));
+
+    var prod = productStats(cur), totalRev = rev(cur) || 1;
+    var pay = { gcash: 0, cod: 0 }, ful = { pickup: 0, delivery: 0 };
+    cur.forEach(function (o) { pay[o.payment.method] = (pay[o.payment.method] || 0) + 1; ful[o.fulfillment.type] = (ful[o.fulfillment.type] || 0) + 1; });
+
+    var ranges = [['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All time']];
+    var html = '<div class="panel toolbar-panel"><div class="seg" role="group" aria-label="Time range">' + ranges.map(function (r) {
+      return '<button type="button" class="' + (S.an.range === r[0] ? 'on' : '') + '" data-an="' + r[0] + '">' + r[1] + '</button>';
+    }).join('') + '</div><span class="sub-note">' + shortDay(R.from) + ' – ' + shortDay(addDays(R.to, -1)) + (S.an.range === 'all' ? '' : ' · compared with the ' + R.days + ' days before') + '</span></div>';
+    html += '<div class="kpis kpis-6">' +
+      kpi('Revenue', peso(rev(cur)), delta(rev(cur), rev(prev)), 'feature') +
+      kpi('Orders', cur.length, delta(cur.length, prev.length)) +
+      kpi('Average order', peso(avg(cur)), delta(avg(cur), avg(prev)), 'money') +
+      kpi('Items sold', items(cur), delta(items(cur), items(prev))) +
+      kpi('Customers', cKeys.length, repeat + ' ordered more than once') +
+      kpi('Profit estimate', peso(rev(cur) - expCur), 'Revenue minus ' + peso(expCur) + ' expenses', 'money') +
+      '</div>';
+    if (!cur.length) html += '<div class="panel"><p class="empty">No orders in this period yet. Try a longer range.</p></div>';
+    html += '<div class="panel"><div class="panel-head"><div><h2>Sales vs expenses</h2><p>' + (weekly ? 'Per week' : 'Per day') + ', cancelled orders left out</p></div>' +
+      legend([{ name: 'Sales', color: '#2F6B3A' }, { name: 'Expenses', color: '#E0A93B' }]) + '</div><div class="chart" id="an-sales"></div></div>';
+    html += '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>Busiest hours</h2><p>' + (cur.length ? 'Most orders come in around <b>' + hourLabels[peakH] + '</b>' : 'Orders per hour') + '</p></div></div><div class="chart chart-sm" id="an-hours"></div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>Busiest days</h2><p>' + (cur.length ? '<b>' + ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][peakD] + '</b> are your busiest' : 'Orders per weekday') + '</p></div></div><div class="chart chart-sm" id="an-days"></div></div></div>';
+    html += '<div class="cols"><div class="panel"><div class="panel-head"><div><h2>Best sellers</h2><p>By items sold in this period</p></div></div>' +
+      (prod.length ? '<div class="table-wrap"><table><thead><tr><th>#</th><th>Product</th><th class="num">Sold</th><th class="num">Sales</th><th class="num">Share</th></tr></thead><tbody>' +
+        prod.map(function (p, i) { return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(p.name) + '</b></td><td class="num">' + p.qty + '</td><td class="num">' + peso(p.sales) + '</td><td class="num">' + pct(p.sales, totalRev) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' : '<p class="empty">Nothing sold yet.</p>') + '</div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>How customers order</h2><p>Share of orders</p></div></div>' +
+      hbars([{ label: 'Pickup', value: ful.pickup, extra: pct(ful.pickup, cur.length) }, { label: 'Delivery', value: ful.delivery, extra: pct(ful.delivery, cur.length), color: '#3F7FBF' }]) +
+      '<div style="height:14px"></div>' +
+      hbars([{ label: 'GCash', value: pay.gcash, extra: pct(pay.gcash, cur.length), color: '#3F7FBF' }, { label: 'Cash', value: pay.cod, extra: pct(pay.cod, cur.length), color: '#E0A93B' }]) +
+      '<p class="sub-note" style="margin-top:14px">' + cancelled + ' cancelled ' + (cancelled === 1 ? 'order' : 'orders') + ' in this period (' + pct(cancelled, cur.length + cancelled) + ').</p></div></div>';
+    var v = $('#view');
+    v.innerHTML = html;
+    var lbls = buckets.map(function (b) { return shortDay(b); });
+    barChart($('#an-sales'), lbls, [{ name: 'Sales', color: '#2F6B3A', values: salesSeries }, { name: 'Expenses', color: '#E0A93B', values: expSeries }], { money: true, label: 'Sales and expenses' });
+    barChart($('#an-hours'), hourLabels, [{ name: 'Orders', color: '#2F6B3A', values: hourVals }], { label: 'Orders by hour' });
+    barChart($('#an-days'), wkOrder.map(function (i) { return wkNames[i]; }), [{ name: 'Orders', color: '#3F7FBF', values: wkOrder.map(function (i) { return wk[i]; }) }], { label: 'Orders by weekday' });
+    v.onclick = function (e) { var b = e.target.closest('[data-an]'); if (b) { S.an.range = b.dataset.an; renderAnalytics(); } };
+  }
+
+  // ---------------- Customers ----------------
+  S.cu = { q: '', sort: 'spent' };
+  function customerList() {
+    var map = {};
+    S.orders.slice().sort(function (a, b) { return a.createdAt < b.createdAt ? -1 : 1; }).forEach(function (o) {
+      var k = phoneKey(o.customer.phone) || o.customer.name.toLowerCase();
+      var c = map[k] || (map[k] = { key: k, name: '', phone: '', orders: [], spent: 0, count: 0, cancelled: 0, first: o.createdAt, last: o.createdAt, items: {}, address: '' });
+      c.name = o.customer.name; c.phone = o.customer.phone; c.last = o.createdAt; c.orders.push(o);
+      if (o.fulfillment.type === 'delivery' && o.fulfillment.address) c.address = o.fulfillment.address;
+      if (o.status === 'cancelled') { c.cancelled++; return; }
+      c.count++; c.spent += o.total;
+      o.items.forEach(function (i) { c.items[i.name] = (c.items[i.name] || 0) + i.qty; });
+    });
+    return Object.keys(map).map(function (k) {
+      var c = map[k], fav = Object.keys(c.items).sort(function (a, b) { return c.items[b] - c.items[a]; })[0];
+      c.fav = fav ? fav + ' (' + c.items[fav] + ')' : '–';
+      return c;
+    });
+  }
+  function renderCustomers() {
+    var all = customerList();
+    var q = S.cu.q.trim().toLowerCase();
+    var list = all.filter(function (c) { return !q || (c.name + ' ' + c.phone + ' ' + c.address).toLowerCase().indexOf(q) >= 0; });
+    var sorters = { spent: function (a, b) { return b.spent - a.spent; }, orders: function (a, b) { return b.count - a.count; }, recent: function (a, b) { return a.last < b.last ? 1 : -1; }, name: function (a, b) { return a.name.localeCompare(b.name); } };
+    list.sort(sorters[S.cu.sort] || sorters.spent);
+    var repeat = all.filter(function (c) { return c.count > 1; }).length;
+    var r30 = presetRange('30'), newC = all.filter(function (c) { return inRange(c.first, r30.from, r30.to); }).length;
+    var v = $('#view');
+    v.innerHTML = '<div class="kpis">' + kpi('Customers', all.length, 'Grouped by phone number') +
+      kpi('Repeat customers', repeat, pct(repeat, all.length) + ' ordered more than once', '', null, '#2F6B3A') +
+      kpi('New this month', newC, 'First order in the last 30 days', '', null, '#3F7FBF') +
+      kpi('Average spend', peso(all.length ? Math.round(sum(all, function (c) { return c.spent; }) / all.length) : 0), 'Per customer, all time', 'money') + '</div>' +
+      '<div class="panel"><div class="toolbar"><input class="grow" type="search" id="cu-q" placeholder="Search name, number or address" value="' + esc(S.cu.q) + '" aria-label="Search customers">' +
+      '<select id="cu-sort" aria-label="Sort customers"><option value="spent">Most spent</option><option value="orders">Most orders</option><option value="recent">Most recent</option><option value="name">Name A–Z</option></select>' +
+      '<button type="button" class="btn btn-outline btn-small" data-cu-csv>Download CSV</button></div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>' + list.length + (list.length === 1 ? ' customer' : ' customers') + '</h2><p>Click a customer to see all their orders.</p></div></div>' +
+      (list.length ? '<div class="table-wrap"><table><thead><tr><th>Customer</th><th class="num">Orders</th><th class="num">Total spent</th><th>Favourite</th><th>Last order</th></tr></thead><tbody>' +
+        list.slice(0, 200).map(function (c) {
+          return '<tr class="clickable" tabindex="0" data-cust="' + esc(c.key) + '"><td><b>' + esc(c.name) + '</b>' + (c.count > 1 ? ' <span class="tag-repeat">Regular</span>' : '') + '<span class="sub">' + esc(c.phone) + '</span></td>' +
+            '<td class="num">' + c.count + (c.cancelled ? '<span class="sub">' + c.cancelled + ' cancelled</span>' : '') + '</td><td class="num"><b>' + peso(c.spent) + '</b></td>' +
+            '<td>' + esc(c.fav) + '</td><td class="nowrap">' + fmt.dateTime(c.last) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="empty">' + (all.length ? 'No customer matches your search.' : 'No customers yet. They appear here after their first order.') + '</p>') + '</div>';
+    $('#cu-sort').value = S.cu.sort;
+    $('#cu-q').oninput = debounce(function () { S.cu.q = $('#cu-q').value; renderCustomers(); var i = $('#cu-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+    $('#cu-sort').onchange = function () { S.cu.sort = this.value; renderCustomers(); };
+    function openCust(key) {
+      var c = all.filter(function (x) { return x.key === key; })[0];
+      if (!c) return;
+      var tel = c.phone.replace(/\s/g, '');
+      modal(c.name, '<p><a href="tel:' + esc(tel) + '">' + esc(c.phone) + '</a> · <a href="sms:' + esc(tel) + '">Text</a></p>' +
+        (c.address ? '<p class="sub-note">Last delivery address: ' + esc(c.address) + '</p>' : '') +
+        '<div class="kpis kpis-tight">' + kpi('Orders', c.count) + kpi('Total spent', peso(c.spent), null, 'money') + kpi('Customer since', shortDay(c.first)) + '</div>' +
+        '<p class="sub-note"><b>Favourite:</b> ' + esc(c.fav) + '</p>' +
+        '<div class="cust-orders">' + c.orders.slice().reverse().map(function (o) {
+          return '<button type="button" class="cust-order" data-cust-order="' + esc(o.id) + '"><span><b>' + esc(o.id) + '</b><span class="sub">' + fmt.dateTime(o.createdAt) + ' · ' + esc(itemsSummary(o)) + '</span></span><span class="cust-order-r">' + peso(o.total) + pill(o) + '</span></button>';
+        }).join('') + '</div>', function (body) {
+        body.onclick = function (e) {
+          var b = e.target.closest('[data-cust-order]');
+          if (!b) return;
+          closeOverlay($('#modal'));
+          setTimeout(function () { openOrder(b.dataset.custOrder); }, 200);
+        };
+      });
+    }
+    v.onclick = function (e) {
+      if (e.target.closest('[data-cu-csv]')) {
+        downloadCsv({ columns: ['Name', 'Phone', 'Orders', 'Cancelled', 'Total spent', 'Favourite', 'First order', 'Last order', 'Last address'],
+          rows: list.map(function (c) { return [c.name, c.phone, c.count, c.cancelled, c.spent, c.fav, ymd(c.first), ymd(c.last), c.address]; }) }, 'customers-' + ymd(new Date()) + '.csv');
+        return;
+      }
+      var r = e.target.closest('[data-cust]'); if (r) openCust(r.dataset.cust);
+    };
+    v.onkeydown = function (e) { var r = e.target.closest && e.target.closest('[data-cust]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCust(r.dataset.cust); } };
+  }
+
+  // ---------------- Settings ----------------
+  S.set = { row: null, error: '' };
+  function renderSettings() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) { v.innerHTML = needsDb('Settings'); return; }
+    if (!S.set.row) {
+      v.innerHTML = '<div class="panel"><p class="empty">Loading settings…</p></div>';
+      CM.cloud.getSettings().then(function (r) { S.set.row = r || {}; if (r) CM.applySettings(r); if (S.view === 'settings') renderSettings(); })
+        .catch(function (e) { S.set.row = {}; S.set.error = 'Could not load settings (' + (e.message || 'error') + '). Did you run the latest database setup SQL?'; if (S.view === 'settings') renderSettings(); });
+      return;
+    }
+    var r = S.set.row, c = CM.config;
+    var val = function (k, d) { return r[k] != null ? r[k] : d; };
+    var hourOpts = function (sel, from, to) { var h = ''; for (var i = from; i <= to; i++) h += '<option value="' + i + '"' + (i === Number(sel) ? ' selected' : '') + '>' + (i === 24 ? '12 AM (midnight)' : hourLabel(i)) + '</option>'; return h; };
+    var paused = !!r.orders_paused;
+    v.innerHTML = (S.set.error ? '<p class="form-error">' + esc(S.set.error) + '</p>' : '') +
+      '<form id="set-form" novalidate>' +
+      '<div class="panel pause-panel' + (paused ? ' is-paused' : '') + '"><div class="panel-head"><div><h2>' + (paused ? 'Online orders are paused' : 'Taking online orders') + '</h2>' +
+      '<p>' + (paused ? 'Customers can see the menu but can’t check out. Turn this off when you’re ready again.' : 'Pause when you run out, take a day off, or are too busy. The menu stays visible.') + '</p></div>' +
+      '<label class="tgl switch-lg"><input type="checkbox" id="s-paused"' + (paused ? ' checked' : '') + '><span aria-hidden="true"></span><span class="sr-only">Pause online orders</span></label></div>' +
+      '<div class="field"><label for="s-pmsg">Message for customers while paused <span class="opt">(optional)</span></label><input id="s-pmsg" maxlength="200" value="' + esc(val('paused_message', '')) + '" placeholder="e.g. Back tomorrow at 10 AM!"></div></div>' +
+      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>Store hours</h2><p>Philippine time. Orders placed outside these hours are marked for when you open.</p></div></div>' +
+      '<div class="field-grid"><div class="field"><label for="s-open">Opens</label><select id="s-open">' + hourOpts(val('open_hour', c.hours.open), 0, 23) + '</select></div>' +
+      '<div class="field"><label for="s-close">Closes</label><select id="s-close">' + hourOpts(val('close_hour', c.hours.close), 1, 24) + '</select></div></div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>Contact</h2><p>Shown on the website and in order emails.</p></div></div>' +
+      '<div class="field"><label for="s-phone">Call or text number</label><input id="s-phone" inputmode="tel" maxlength="30" value="' + esc(val('phone', c.phone)) + '"></div></div></div>' +
+      '<div class="cols cols-even"><div class="panel"><div class="panel-head"><div><h2>GCash</h2><p>Where customers send payment.</p></div></div>' +
+      '<div class="field"><label for="s-gcash">GCash number</label><input id="s-gcash" inputmode="tel" maxlength="30" value="' + esc(val('gcash_number', c.gcashNumber)) + '"></div>' +
+      '<div class="field"><label for="s-gname">Account name <span class="opt">(optional, helps customers check they’re sending to you)</span></label><input id="s-gname" maxlength="80" value="' + esc(val('gcash_name', '')) + '" placeholder="e.g. N. Aguisanda"></div></div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>Delivery</h2><p>Area and fee shown at checkout.</p></div></div>' +
+      '<div class="field"><label for="s-area">Delivery area</label><input id="s-area" maxlength="120" value="' + esc(val('delivery_area', c.delivery.area)) + '"></div>' +
+      '<div class="field"><label for="s-fee">Delivery fee (₱) <span class="opt">0 = free</span></label><input id="s-fee" type="number" min="0" max="9999" step="1" inputmode="numeric" value="' + Number(val('delivery_fee', c.delivery.fee)) + '"></div></div></div>' +
+      '<div class="save-bar"><p class="form-error" id="s-err" hidden></p><span class="sub-note">' + (r.updated_at ? 'Last saved ' + fmt.dateTime(r.updated_at) : '') + '</span><button type="submit" class="btn">Save settings</button></div></form>';
+    $('#s-paused').onchange = function () {
+      $('.pause-panel').classList.toggle('is-paused', this.checked);
+      $('.pause-panel h2').textContent = this.checked ? 'Pause online orders (save to apply)' : 'Taking online orders';
+    };
+    $('#set-form').onsubmit = function (e) {
+      e.preventDefault();
+      var err = $('#s-err'), btn = $('#set-form button[type=submit]');
+      var next = {
+        open_hour: Number($('#s-open').value), close_hour: Number($('#s-close').value),
+        phone: $('#s-phone').value.trim(), gcash_number: $('#s-gcash').value.trim(), gcash_name: $('#s-gname').value.trim() || null,
+        delivery_area: $('#s-area').value.trim(), delivery_fee: Number($('#s-fee').value) || 0,
+        orders_paused: $('#s-paused').checked, paused_message: $('#s-pmsg').value.trim() || null
+      };
+      var problem = next.close_hour <= next.open_hour ? 'Closing time must be after opening time.'
+        : next.phone.replace(/\D/g, '').length < 7 ? 'Enter a valid contact number.'
+        : next.gcash_number.replace(/\D/g, '').length < 7 ? 'Enter a valid GCash number.'
+        : !next.delivery_area ? 'Enter your delivery area.'
+        : !(next.delivery_fee >= 0 && next.delivery_fee < 10000) ? 'Delivery fee must be between ₱0 and ₱9,999.' : '';
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      err.hidden = true;
+      var labels = { open_hour: 'opens', close_hour: 'closes', phone: 'phone', gcash_number: 'GCash number', gcash_name: 'GCash name', delivery_area: 'delivery area', delivery_fee: 'delivery fee', orders_paused: 'orders paused', paused_message: 'pause message' };
+      var changes = Object.keys(next).filter(function (k) { return String(next[k] == null ? '' : next[k]) !== String(r[k] == null ? '' : (k === 'delivery_fee' ? Number(r[k]) : r[k])); });
+      if (!changes.length) { toast('Nothing changed'); return; }
+      next.updated_at = new Date().toISOString();
+      btn.disabled = true; btn.textContent = 'Saving…';
+      CM.cloud.saveSettings(next).then(function (rows) {
+        S.set.row = (rows && rows[0]) || Object.assign({}, r, next);
+        CM.applySettings(S.set.row);
+        var pauseChange = changes.indexOf('orders_paused') >= 0;
+        CM.logActivity(pauseChange ? (next.orders_paused ? 'Online orders paused' : 'Online orders resumed') : 'Settings changed', null,
+          changes.map(function (k) { var x = next[k]; return labels[k] + ': ' + (k.indexOf('hour') > 0 ? hourLabel(x) : k === 'delivery_fee' ? peso(x) : k === 'orders_paused' ? (x ? 'yes' : 'no') : (x || '–')); }).join(', '));
+        S.set.error = '';
+        renderSettings(); renderPauseChip();
+        toast('Settings saved. The website updates right away.');
+      }).catch(function (e2) { btn.disabled = false; btn.textContent = 'Save settings'; err.textContent = 'Could not save: ' + (e2.message || 'try again'); err.hidden = false; });
+    };
+  }
+  function renderPauseChip() {
+    var chip = $('#pause-chip');
+    if (chip) chip.hidden = !CM.settings.paused;
+  }
+
+  // ---------------- Activity log ----------------
+  S.act = { list: null, filter: 'all', error: '' };
+  var ACT_GROUPS = {
+    orders: /^Order/, payments: /payment|GCash/i, menu: /Stock|Menu|Product/i, money: /Expense/i, settings: /Settings|paused|resumed/i
+  };
+  function renderActivity() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) { v.innerHTML = needsDb('Activity log'); return; }
+    if (!S.act.list) {
+      v.innerHTML = '<div class="panel"><p class="empty">Loading activity…</p></div>';
+      CM.cloud.listActivity(400).then(function (l) { S.act.list = l || []; S.act.error = ''; })
+        .catch(function (e) { S.act.list = []; S.act.error = 'Could not load the activity log (' + (e.message || 'error') + '). Did you run the latest database setup SQL?'; })
+        .then(function () { if (S.view === 'activity') renderActivity(); });
+      return;
+    }
+    var tabs = [['all', 'All'], ['orders', 'Orders'], ['payments', 'Payments'], ['menu', 'Menu & stock'], ['money', 'Expenses'], ['settings', 'Settings']];
+    var list = S.act.list.filter(function (a) { return S.act.filter === 'all' || ACT_GROUPS[S.act.filter].test(a.action); });
+    var byDay = {}, days = [];
+    list.forEach(function (a) { var k = ymd(a.created_at); if (!byDay[k]) { byDay[k] = []; days.push(k); } byDay[k].push(a); });
+    var me = ((CM.cloud.session() || {}).email || '').toLowerCase();
+    var who = function (a) { return a.actor === 'customer' ? 'Customer' : a.actor.toLowerCase() === me ? 'You' : a.actor.split('@')[0]; };
+    v.innerHTML = (S.act.error ? '<p class="form-error">' + esc(S.act.error) + '</p>' : '') +
+      '<div class="panel toolbar-panel"><div class="seg" role="group" aria-label="Filter activity">' + tabs.map(function (t) {
+        return '<button type="button" class="' + (S.act.filter === t[0] ? 'on' : '') + '" data-act="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') + '</div><button type="button" class="btn btn-outline btn-small" data-act-refresh>Refresh</button></div>' +
+      (days.length ? days.map(function (d) {
+        return '<div class="panel act-day"><h3>' + esc(new Date(d + 'T12:00:00').toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })) + '</h3><ol class="act-list">' +
+          byDay[d].map(function (a) {
+            var isOrder = a.target && /^CM-/.test(a.target);
+            return '<li><time>' + esc(new Date(a.created_at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })) + '</time>' +
+              '<span class="act-who ' + (a.actor === 'customer' ? 'cust' : '') + '">' + esc(who(a)) + '</span>' +
+              '<span class="act-what"><b>' + esc(a.action) + '</b>' + (a.target ? ' · ' + (isOrder ? '<button type="button" class="link-btn" data-open-order="' + esc(a.target) + '">' + esc(a.target) + '</button>' : esc(a.target)) : '') +
+              (a.details ? '<span class="sub">' + esc(a.details) + '</span>' : '') + '</span></li>';
+          }).join('') + '</ol></div>';
+      }).join('') : '<div class="panel"><p class="empty">' + (S.act.list.length ? 'Nothing in this group yet.' : 'No activity yet. New orders and your changes will be recorded here.') + '</p></div>');
+    v.onclick = function (e) {
+      var t = e.target.closest('[data-act]'); if (t) { S.act.filter = t.dataset.act; renderActivity(); return; }
+      if (e.target.closest('[data-act-refresh]')) { S.act.list = null; renderActivity(); return; }
+      var oo = e.target.closest('[data-open-order]'); if (oo) openOrder(oo.dataset.openOrder);
+    };
+  }
+
+  // ---------------- Printable order slip ----------------
+  function printSlip(o) {
+    var c = CM.config;
+    var slip = $('#print-slip') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'print-slip' }));
+    slip.innerHTML =
+      '<div class="slip"><div class="slip-head"><b>Coco Mogu &amp; Fried Noodles</b><span>38 Sapphire - Franville V St., Brgy. 172, Caloocan</span><span>' + esc(c.phone) + '</span></div>' +
+      '<div class="slip-id"><b>' + esc(o.id) + '</b><span>' + fmt.dateTime(o.createdAt) + '</span></div>' +
+      '<div class="slip-big">' + (o.fulfillment.type === 'delivery' ? 'DELIVERY' : 'PICKUP') + '</div>' +
+      '<div class="slip-sec"><b>' + esc(o.customer.name) + '</b><span>' + esc(o.customer.phone) + '</span>' +
+      (o.fulfillment.type === 'delivery' ? '<span>' + esc(o.fulfillment.address) + '</span>' : '') +
+      (o.schedule === 'next-open' ? '<span>When: ' + esc(o.scheduledFor) + '</span>' : '') + '</div>' +
+      '<table class="slip-items">' + o.items.map(function (i) {
+        return '<tr><td>' + i.qty + '×</td><td>' + esc(i.name) + (i.optionsText ? '<small>' + esc(i.optionsText) + '</small>' : '') + '</td><td>' + peso(i.lineTotal) + '</td></tr>';
+      }).join('') + '</table>' +
+      '<div class="slip-sum"><span>Subtotal</span><span>' + peso(o.subtotal != null ? o.subtotal : o.total) + '</span>' +
+      (o.fulfillment.type === 'delivery' ? '<span>Delivery</span><span>' + (o.deliveryFee ? peso(o.deliveryFee) : 'Free') + '</span>' : '') +
+      '<b>TOTAL</b><b>' + peso(o.total) + '</b></div>' +
+      '<div class="slip-sec"><span>Payment: ' + esc(CM.paymentLabel(o.payment.method)) + ' · ' + (o.payment.status === 'paid' ? 'PAID' : 'NOT YET PAID') + '</span>' +
+      (o.payment.reference ? '<span>GCash ref.: ' + esc(o.payment.reference) + '</span>' : '') + '</div>' +
+      (o.notes ? '<div class="slip-sec"><b>Instructions</b><span>' + esc(o.notes) + '</span></div>' : '') +
+      '<div class="slip-foot">Salamat! Enjoy your order.</div></div>';
+    document.body.classList.add('printing-slip');
+    var done = function () { document.body.classList.remove('printing-slip'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(function () { window.print(); }, 50);
+  }
+
   // ---------------- Router ----------------
   function renderView() {
     var v = VIEWS[S.view] ? S.view : 'dashboard';
@@ -1058,14 +1550,18 @@
     $('#view-sub').textContent = VIEWS[v].sub;
     $$('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === v); if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#view').onclick = null; $('#view').onchange = null;
-    ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, feedback: renderFeedback, products: renderProducts, accounting: renderAccounting, reports: renderReports })[v]();
-    document.title = VIEWS[v].title + ' · Admin · Coco Mogu';
+    ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, customers: renderCustomers, feedback: renderFeedback, products: renderProducts, inventory: renderInventory,
+      accounting: renderAccounting, analytics: renderAnalytics, reports: renderReports, activity: renderActivity, settings: renderSettings })[v]();
+
+    setTitleCount();
   }
   function route() {
     $$('.overlay').forEach(function (ov) { if (!ov.hidden) { ov.classList.remove('open'); ov.hidden = true; } });
     document.body.classList.remove('locked');
     var h = (location.hash || '').replace('#', '');
     S.view = VIEWS[h] ? h : 'dashboard';
+    if (S.view === 'activity') S.act.list = null;     // always show the latest activity
+    if (S.view === 'settings') { S.set.row = null; S.set.error = ''; }
     renderView();
     window.scrollTo(0, 0);
   }
@@ -1087,7 +1583,8 @@
     $('#login-screen').hidden = true;
     $('#app').hidden = false;
     $('#admin-chip').textContent = (session() || {}).user || 'admin';
-    load().then(route);
+    renderAlertToggle();
+    load().then(route).then(startLive);
   }
   // With Supabase connected, the owner signs in with their real email and password.
   // Without it, the old demo sign-in still works (not shown on screen).
@@ -1122,14 +1619,17 @@
       })
       .then(function () { btn.disabled = false; btn.textContent = 'Sign in'; });
   });
-  $('#logout').addEventListener('click', function () { CM.cloud.signOut(); setSession(null); location.hash = ''; showLogin(); });
+  $('#logout').addEventListener('click', function () { stopLive(); CM.cloud.signOut(); setSession(null); location.hash = ''; showLogin(); });
   window.addEventListener('hashchange', function () { if (!$('#app').hidden) route(); });
   // New website orders placed in another tab of this browser appear live
   window.addEventListener('storage', function (e) {
     if ($('#app').hidden || !e.key) return;
     if (e.key === 'cm.v1.orders') {
       var before = S.orders.length;
-      load().then(function () { if (S.orders.length > before) toast('New order received'); renderView(); });
+      load().then(function () {
+        if (S.orders.length > before) { LIVE.unseen += S.orders.length - before; setTitleCount(); if (LIVE.on) { beep(); toast('New order received'); } }
+        renderView();
+      });
     }
   });
 

@@ -34,14 +34,17 @@
   }
 
   function cardHtml(p) {
-    var sold = !p.available;
+    var left = CM.stockLeft(p.id);
+    var sold = !p.available || left === 0;
+    var paused = CM.settings.paused;
+    var low = left !== null && left > 0 && left <= ((CM.stock()[p.id] || {}).low_at || 0);
     return '<article class="card' + (sold ? ' soldout' : '') + '">' +
       '<div class="card-media"><img src="' + esc(p.image) + '" alt="' + esc(p.name) + '" loading="lazy" width="640" height="800">' +
-      '<span class="card-chip">' + esc(p.category) + '</span>' + (sold ? '<span class="soldout-tag">Sold out</span>' : '') + '</div>' +
+      '<span class="card-chip">' + esc(p.category) + '</span>' + (sold ? '<span class="soldout-tag">Sold out</span>' : low ? '<span class="low-tag">Only ' + left + ' left</span>' : '') + '</div>' +
       '<div class="card-body"><h4>' + esc(p.name) + '</h4><p>' + esc(p.description) + '</p>' +
       '<div class="card-foot"><span class="price' + (CM.hasSizes(p) ? ' range' : '') + '">' + esc(CM.priceLabel(p)) + '</span>' +
-      '<button type="button" class="btn add-btn" data-add="' + esc(p.id) + '"' + (sold ? ' disabled' : '') + ' aria-label="Add ' + esc(p.name) + ' to cart">' +
-      (sold ? 'Sold out' : '<span aria-hidden="true">+</span> Add to cart') + '</button></div></div></article>';
+      '<button type="button" class="btn add-btn" data-add="' + esc(p.id) + '"' + (sold || paused ? ' disabled' : '') + ' aria-label="Add ' + esc(p.name) + ' to cart">' +
+      (sold ? 'Sold out' : paused ? 'Paused' : '<span aria-hidden="true">+</span> Add to cart') + '</button></div></div></article>';
   }
 
   function renderMenu() {
@@ -155,6 +158,7 @@
         var checked = $$('input[name="opt-' + g.id + '"]:checked').map(function (i) { return i.value; });
         options[g.id] = g.type === 'multi' ? checked : (checked[0] || g.default);
       });
+      if (!roomFor(sheetProduct, Number(out.textContent))) return;
       CM.cart.add(sheetProduct, options, Number(out.textContent));
       closeOverlay($('#options-overlay'));
       toast(Number(out.textContent) + ' × ' + sheetProduct.name + ' added');
@@ -263,6 +267,7 @@
       return { productId: x.productId, name: x.name, image: x.image, price: x.price, qty: x.qty, options: x.options, optionsText: x.optionsText, lineTotal: x.qty * x.price };
     });
     var subtotal = items.reduce(function (s, i) { return s + i.lineTotal; }, 0);
+    var fee = v.fulfillment === 'delivery' ? (Number(CM.config.delivery.fee) || 0) : 0;
     var d = new Date();
     var st = CM.hours.status(d);
     return {
@@ -273,7 +278,8 @@
       items: items,
       itemCount: items.reduce(function (s, i) { return s + i.qty; }, 0),
       subtotal: subtotal,
-      total: subtotal,
+      deliveryFee: fee,
+      total: subtotal + fee,
       payment: { method: v.payment, status: 'unpaid' },
       schedule: st.open ? 'now' : 'next-open',
       scheduledFor: st.open ? 'As soon as possible' : 'When we open (' + st.opensAt + ')'
@@ -316,6 +322,9 @@
     $('#r-when').innerHTML = st.open ? '<b>As soon as possible</b><br><span class="optional">We’re open until 6 PM.</span>'
       : '<b>When we open, ' + esc(st.opensAt) + '</b><br><span class="optional">We’re closed now, so we’ll prepare your order when we open.</span>';
     $('#r-delivery-row').hidden = v.fulfillment !== 'delivery';
+    var fee = v.fulfillment === 'delivery' ? (Number(CM.config.delivery.fee) || 0) : 0;
+    $('#r-fee').textContent = fee ? fmt.peso(fee) : 'Free';
+    $('#r-total').textContent = fmt.peso(CM.cart.subtotal() + fee);
     $('#place-error').hidden = true;
     setStep(2);
   });
@@ -326,14 +335,22 @@
     var btn = this;
     var v = formValues();
     if (!CM.cart.count()) return;
+    if (CM.settings.paused) {
+      var pe = $('#place-error'); pe.textContent = pausedText(); pe.hidden = false; return;
+    }
     var order = buildOrder(v);
     btn.disabled = true;
     btn.textContent = 'Placing order…';
     $('#place-error').hidden = true;
 
-    // 1) notify the shop by email, 2) save to the system, 3) start payment (placeholder until backend)
-    CM.emailOrder(order)
-      .then(function () { return CM.api.createOrder(order); })
+    // 1) save to the database (checks stock), 2) email the shop, 3) payment placeholder
+    CM.api.createOrder(order)
+      .then(function (saved) {
+        return CM.emailOrder(saved).then(function () { return saved; }, function (err) {
+          if (saved.saved === 'cloud') return saved;   // it's in the dashboard even if the email fails
+          throw err;
+        });
+      })
       .then(function (saved) { return CM.payments.start(saved).then(function () { return saved; }); })
       .then(function (saved) {
         $('#d-id').textContent = saved.id;
@@ -352,9 +369,15 @@
         $('#address-field').hidden = true;
         setStep(3);
       })
-      .catch(function () {
+      .catch(function (err) {
         var e = $('#place-error');
-        e.textContent = 'Sorry, we couldn’t send your order. Please check your internet and try again, or call/text us at ' + CM.config.phone + '.';
+        if (err && err.code === 'OUT_OF_STOCK') {
+          var p = state.products.filter(function (x) { return x.id === err.productId; })[0];
+          e.textContent = 'Sorry, ' + (p ? p.name : 'one item') + ' just sold out or has fewer left than your order. Please go back and change your cart.';
+          CM.loadStock().then(renderMenu);
+        } else {
+          e.textContent = 'Sorry, we couldn’t send your order. Please check your internet and try again, or call/text us at ' + CM.config.phone + '.';
+        }
         e.hidden = false;
       })
       .then(function () {
@@ -430,6 +453,45 @@
       var f = $('#feedback'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
       setTimeout(function () { var s = $('#fb-r5'); if (s) s.focus({ preventScroll: true }); }, 500);
     }, 220);
+  });
+
+
+  // ---------------- Store settings, stock and pause ----------------
+  function pausedText() {
+    return 'We’re not taking online orders right now.' + (CM.settings.pausedMessage ? ' ' + CM.settings.pausedMessage : '') + ' You can call or text us at ' + CM.config.phone + '.';
+  }
+  function roomFor(p, adding) {
+    if (CM.settings.paused) { toast(pausedText()); return false; }
+    var left = CM.stockLeft(p.id);
+    if (left === null) return true;
+    var inCart = CM.cart.items().filter(function (x) { return x.productId === p.id; }).reduce(function (s, x) { return s + x.qty; }, 0);
+    if (inCart + adding > left) {
+      toast(left - inCart > 0 ? 'Sorry, only ' + (left - inCart) + ' more ' + p.name + ' left.' : 'Sorry, ' + p.name + ' is sold out' + (inCart ? ' (the rest are in your cart).' : '.'));
+      return false;
+    }
+    return true;
+  }
+  function applySettingsToPage() {
+    var c = CM.config, fee = Number(c.delivery.fee) || 0;
+    var feeWord = fee ? fmt.peso(fee) + ' fee' : 'free';
+    $$('[data-set="fee-word"]').forEach(function (el) { el.textContent = feeWord; });
+    $$('[data-set="area"]').forEach(function (el) { el.textContent = c.delivery.area; });
+    $$('[data-set="delivery-line"]').forEach(function (el) { el.textContent = (fee ? fmt.peso(fee) + ' delivery fee in ' : 'Free in ') + c.delivery.area; });
+    $$('[data-set="gcash"]').forEach(function (el) { el.textContent = c.gcashNumber; });
+    $$('[data-set="hours"]').forEach(function (el) { el.textContent = CM.hours.text(); });
+    $$('[data-set="phone-link"]').forEach(function (el) { el.textContent = c.phone; el.href = 'tel:' + c.phone.replace(/\s/g, ''); });
+    var gm = CM.payments.methods.filter(function (m) { return m.id === 'gcash'; })[0];
+    if (gm) gm.description = 'After you order, send the total to GCash ' + c.gcashNumber + (CM.settings.gcashName ? ' (' + CM.settings.gcashName + ')' : '') + ', then send us the reference number.';
+    var pb = $('#pause-banner');
+    pb.hidden = !CM.settings.paused;
+    if (CM.settings.paused) pb.textContent = pausedText();
+    $('#go-checkout').disabled = !!CM.settings.paused;
+    renderOpenStatus();
+  }
+  Promise.all([CM.loadSettings(), CM.loadStock()]).then(function () {
+    applySettingsToPage();
+    if (typeof renderPayments === 'function') renderPayments();
+    if (state.products.length) renderMenu();
   });
 
   // ---------------- Open / closed status ----------------
@@ -545,7 +607,7 @@
     if (!p || !p.available) return;
     var preset = CM.optionPresets[p.optionPreset] || CM.optionPresets.none;
     if (preset.groups.length || CM.hasSizes(p)) openOptions(p);
-    else { CM.cart.add(p, {}, 1); toast('1 × ' + p.name + ' added'); }
+    else if (roomFor(p, 1)) { CM.cart.add(p, {}, 1); toast('1 × ' + p.name + ' added'); }
   });
   $('#open-cart').addEventListener('click', function () { openOverlay($('#cart-overlay')); });
   $('#cart-bar').addEventListener('click', function () { openOverlay($('#cart-overlay')); });

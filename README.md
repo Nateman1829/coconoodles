@@ -135,3 +135,15 @@ Order statuses: `pending → confirmed → preparing → ready (Ready for Pickup
 ## Updating files
 
 After changing any CSS or JS file, run `python3 tools/stamp.py`. It adds a new `?v=` stamp to the links in `index.html` and `admin.html`, so browsers load the new files instead of old saved copies.
+
+## Admin tools (need the database)
+
+Run the latest `tools/supabase-setup.sql` in the Supabase SQL Editor first (it is safe to run again).
+
+- **Live order alerts**: keep the admin open and it checks for new orders every 20 seconds, then plays a sound, shows a pop-up and puts the count in the tab title. The bell button at the top turns alerts on or off.
+- **Inventory**: turn on tracking for a product and enter how many you have. Orders take stock away automatically, a cancelled order puts it back, and the website shows "Only N left" or "Sold out" and refuses to sell more than you have.
+- **Analytics**: revenue, orders and average order compared with the previous period, busiest hours and days, best sellers, and pickup/delivery and GCash/cash splits.
+- **Customers**: customers grouped by phone number, with their orders, total spent and favourite item. Can be downloaded as a CSV.
+- **Settings**: store hours, contact number, GCash number and name, delivery area and fee, and a switch that pauses online orders. The website picks up changes right away.
+- **Print slip**: in any order, click Print slip to get an 80 mm receipt for the kitchen or the rider.
+- **Activity log**: every order, status change, payment, stock, menu, expense and settings change, with who did it and when.

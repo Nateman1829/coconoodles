@@ -134,3 +134,140 @@ drop policy if exists "Owner can view screenshots" on storage.objects;
 create policy "Owner can view screenshots" on storage.objects
   for select to authenticated
   using (bucket_id = 'gcash-proofs' and (auth.jwt() ->> 'email') = 'natejoaquinaguisanda@gmail.com');
+
+-- =====================================================================
+-- Admin upgrade (Dec 2026): stock, store settings, activity log
+-- =====================================================================
+
+-- Helper: is the signed-in user the shop owner?
+create or replace function public.is_owner() returns boolean
+language sql stable as $$
+  select coalesce(auth.jwt() ->> 'email', '') = 'natejoaquinaguisanda@gmail.com'
+$$;
+
+-- ========== Stock (inventory) ==========
+create table if not exists public.stock (
+  product_id text primary key check (char_length(product_id) between 1 and 60),
+  qty integer not null default 0 check (qty >= 0 and qty <= 100000),
+  low_at integer not null default 5 check (low_at >= 0 and low_at <= 100000),
+  tracked boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+alter table public.stock enable row level security;
+grant select on public.stock to anon, authenticated;
+grant insert, update, delete on public.stock to authenticated;
+drop policy if exists "Anyone can see stock" on public.stock;
+create policy "Anyone can see stock" on public.stock for select to anon, authenticated using (true);
+drop policy if exists "Owner adds stock" on public.stock;
+create policy "Owner adds stock" on public.stock for insert to authenticated with check (public.is_owner());
+drop policy if exists "Owner changes stock" on public.stock;
+create policy "Owner changes stock" on public.stock for update to authenticated using (public.is_owner()) with check (public.is_owner());
+drop policy if exists "Owner removes stock" on public.stock;
+create policy "Owner removes stock" on public.stock for delete to authenticated using (public.is_owner());
+
+-- Take stock when an order is placed; refuse the order if an item ran out.
+create or replace function public.take_stock_for_order() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare it record; cur record;
+begin
+  for it in
+    select x->>'productId' as pid, sum(greatest(coalesce((x->>'qty')::int, 0), 0)) as q
+    from jsonb_array_elements(new.items) x group by 1
+  loop
+    select * into cur from public.stock where product_id = it.pid for update;
+    if found and cur.tracked then
+      if cur.qty < it.q then
+        raise exception 'OUT_OF_STOCK:%', it.pid using errcode = 'P0001';
+      end if;
+      update public.stock set qty = qty - it.q, updated_at = now() where product_id = it.pid;
+    end if;
+  end loop;
+  return new;
+end $$;
+drop trigger if exists orders_take_stock on public.orders;
+create trigger orders_take_stock before insert on public.orders
+  for each row execute function public.take_stock_for_order();
+
+-- Give stock back when an order is cancelled (and take it again if un-cancelled).
+create or replace function public.return_stock_on_cancel() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare sign int;
+begin
+  if new.status = 'cancelled' and old.status <> 'cancelled' then sign := 1;
+  elsif old.status = 'cancelled' and new.status <> 'cancelled' then sign := -1;
+  else return new; end if;
+  update public.stock s set qty = greatest(0, s.qty + sign * x.q), updated_at = now()
+  from (select y->>'productId' as pid, sum(greatest(coalesce((y->>'qty')::int, 0), 0)) as q
+        from jsonb_array_elements(new.items) y group by 1) x
+  where s.product_id = x.pid and s.tracked;
+  return new;
+end $$;
+drop trigger if exists orders_return_stock on public.orders;
+create trigger orders_return_stock after update of status on public.orders
+  for each row execute function public.return_stock_on_cancel();
+
+-- ========== Store settings (one row) ==========
+create table if not exists public.settings (
+  id smallint primary key default 1 check (id = 1),
+  open_hour smallint not null default 10 check (open_hour between 0 and 23),
+  close_hour smallint not null default 18 check (close_hour between 1 and 24),
+  phone text not null default '0994 040 1443' check (char_length(phone) between 7 and 30),
+  gcash_number text not null default '0994 040 1443' check (char_length(gcash_number) between 7 and 30),
+  gcash_name text check (char_length(gcash_name) <= 80),
+  delivery_area text not null default 'Barangay 172 and nearby streets' check (char_length(delivery_area) between 1 and 120),
+  delivery_fee numeric(8,2) not null default 0 check (delivery_fee >= 0 and delivery_fee < 10000),
+  orders_paused boolean not null default false,
+  paused_message text check (char_length(paused_message) <= 200),
+  updated_at timestamptz not null default now()
+);
+insert into public.settings (id) values (1) on conflict (id) do nothing;
+alter table public.settings enable row level security;
+grant select on public.settings to anon, authenticated;
+grant update on public.settings to authenticated;
+drop policy if exists "Anyone can read settings" on public.settings;
+create policy "Anyone can read settings" on public.settings for select to anon, authenticated using (true);
+drop policy if exists "Owner changes settings" on public.settings;
+create policy "Owner changes settings" on public.settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
+
+-- Orders: the delivery fee charged (if any)
+alter table public.orders add column if not exists delivery_fee numeric(8,2) not null default 0 check (delivery_fee >= 0 and delivery_fee < 10000);
+
+-- ========== Activity log ==========
+create table if not exists public.activity_log (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  actor text not null default coalesce(auth.jwt() ->> 'email', 'customer') check (char_length(actor) <= 120),
+  action text not null check (char_length(action) between 1 and 60),
+  target text check (char_length(target) <= 80),
+  details text check (char_length(details) <= 500)
+);
+alter table public.activity_log enable row level security;
+grant select, insert on public.activity_log to authenticated;
+grant usage on sequence public.activity_log_id_seq to authenticated;
+drop policy if exists "Owner reads the log" on public.activity_log;
+create policy "Owner reads the log" on public.activity_log for select to authenticated using (public.is_owner());
+drop policy if exists "Owner writes the log" on public.activity_log;
+create policy "Owner writes the log" on public.activity_log for insert to authenticated with check (public.is_owner());
+
+-- Orders write their own log entries (placed, status and payment changes).
+create or replace function public.log_order_activity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare who text := coalesce(auth.jwt() ->> 'email', 'customer');
+begin
+  if tg_op = 'INSERT' then
+    insert into public.activity_log (actor, action, target, details)
+    values ('customer', 'Order placed', new.id, new.customer_name || ' · ₱' || new.total || ' · ' || new.payment_method);
+  else
+    if new.status is distinct from old.status then
+      insert into public.activity_log (actor, action, target, details) values (who, 'Order status changed', new.id, old.status || ' → ' || new.status);
+    end if;
+    if new.payment_status is distinct from old.payment_status then
+      insert into public.activity_log (actor, action, target, details) values (who, 'Payment marked ' || new.payment_status, new.id, null);
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists orders_log_insert on public.orders;
+create trigger orders_log_insert after insert on public.orders for each row execute function public.log_order_activity();
+drop trigger if exists orders_log_update on public.orders;
+create trigger orders_log_update after update on public.orders for each row execute function public.log_order_activity();

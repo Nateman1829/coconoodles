@@ -1599,7 +1599,7 @@
   function applyAccess() {
     $$('[data-nav]').forEach(function (a) { a.hidden = !can(a.dataset.nav); });
     var a = S.access || {};
-    $('#admin-chip').textContent = a.role === 'owner' ? (a.name && a.name !== 'Owner' ? a.name : 'Owner') : a.name;
+    $('#admin-chip').textContent = a.role === 'owner' ? (a.name || 'Owner') : a.name;
     $('#admin-chip').title = a.role === 'owner' ? (a.email || '') + ' · Owner, full access' : (a.email || '') + ' · Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
     $('#alert-toggle').hidden = !canAny(ORDER_READERS);
   }
@@ -1625,7 +1625,7 @@
     if (!S.team.list) { v.innerHTML = '<div class="panel"><p class="empty">Loading your team…</p></div>'; loadTeam().then(function () { if (S.view === 'team') renderTeam(); }); return; }
     var list = S.team.list;
     var adminUrl = new URL('admin.html', location.href).toString();
-    var myName = (S.access && S.access.name !== 'Owner' && S.access.name) || '';
+    var myName = (S.access && S.access.name) || '';
     v.innerHTML = (S.team.error ? '<p class="form-error">' + esc(S.team.error) + '</p>' : '') +
       '<div class="panel"><form id="me-form" class="me-form" novalidate><div class="field"><label for="me-name">Your display name <span class="opt">(owner · ' + esc((S.access && S.access.email) || '') + ')</span></label>' +
       '<input id="me-name" maxlength="60" value="' + esc(myName) + '" placeholder="e.g. Nathan Aguisanda"></div>' +
@@ -1702,7 +1702,7 @@
     var head = '<tr><th class="pg-who" scope="col">Person</th><th scope="col" class="pg-act">Active</th>' + SECTIONS.map(function (s) {
       return '<th scope="col"><button type="button" class="pg-col" data-col="' + s[0] + '" title="' + esc(s[1] + ': ' + s[2] + '. Click to tick or untick for everyone.') + '">' + esc(SHORT[s[0]]) + '</button></th>';
     }).join('') + '<th scope="col"><span class="pg-col pg-col-lock" title="Only the owner can open Team and change who can see what.">Team</span></th></tr>';
-    var ownerRow = '<tr class="pg-owner"><th class="pg-who" scope="row"><b>' + esc(me.name && me.name !== 'Owner' ? me.name : 'You') + '</b><span class="sub">Owner · always full access</span></th>' +
+    var ownerRow = '<tr class="pg-owner"><th class="pg-who" scope="row"><b>' + esc(me.name || 'You') + '</b><span class="sub">Owner · always full access</span></th>' +
       '<td class="pg-act"><span class="pg-lock" aria-label="Active">✓</span></td>' +
       SECTIONS.map(function () { return '<td><span class="pg-lock" aria-label="Allowed">✓</span></td>'; }).join('') +
       '<td><span class="pg-lock" aria-label="Allowed">✓</span></td></tr>';
@@ -1875,7 +1875,7 @@
   // ---------------- Start ----------------
   function startApp() {
     $('#login-screen').hidden = true;
-    var check = CLOUD_LOGIN ? CM.cloud.myAccess() : Promise.resolve({ role: 'owner', name: 'Owner', sections: null });
+    var check = CLOUD_LOGIN ? CM.cloud.myAccess() : Promise.resolve({ role: 'owner', name: '', sections: null });
     check.then(function (a) {
       if (!a) {
         CM.cloud.signOut(); setSession(null);

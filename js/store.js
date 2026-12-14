@@ -930,7 +930,7 @@
       return cloud.refreshMe().then(function () { return cloud.accessFor(email); });
     },
     accessFor: function (email) {
-      if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: (cloud.session() || {}).name || 'Owner', email: email, sections: null });
+      if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: (cloud.session() || {}).name || '', email: email, sections: null });
       return cloud.ownerFetch('staff?select=*&email=eq.' + encodeURIComponent(email)).then(function (rows) {
         var r = rows && rows[0];
         return r && r.active ? { role: 'staff', name: r.name, email: email, sections: r.sections || [] } : null;

@@ -345,10 +345,22 @@
       o.createdAt = d.toISOString();
       o.status = 'pending';
       o.history = [{ status: 'pending', at: o.createdAt }];
-      var keep = function () { list.push(o); write(KEYS.orders, list); return o; };
+      o.trackToken = o.trackToken || newToken();
+      var keep = function () { list.push(o); write(KEYS.orders, list); if (o.saved === 'cloud') rememberMyOrder(o); return o; };
       if (!cloud.enabled()) return later(keep());
       // Save to the database first: it checks stock and refuses items that just sold out
-      return cloud.insertOrder(orderToRow(o)).then(function () { o.saved = 'cloud'; return keep(); }, function (err) {
+      var row = orderToRow(o);
+      var insert = function (r) {
+        return cloud.insertOrder(r).catch(function (err) {
+          // Database not updated yet (newer columns missing)? Save the order without them.
+          if (/column/i.test((err && err.message) || '') && (r.track_token !== undefined || r.delivery_fee !== undefined)) {
+            var lean = Object.assign({}, r); delete lean.track_token; delete lean.delivery_fee;
+            return cloud.insertOrder(lean).then(function () { o.trackToken = null; });
+          }
+          throw err;
+        });
+      };
+      return insert(row).then(function () { o.saved = 'cloud'; return keep(); }, function (err) {
         var m = /OUT_OF_STOCK:([\w-]+)/.exec((err && err.message) || '');
         if (m) { var e = new Error('Out of stock'); e.code = 'OUT_OF_STOCK'; e.productId = m[1]; throw e; }
         return keep();   // database unreachable: the order email still reaches the shop
@@ -444,6 +456,7 @@
       notes: o.notes ? String(o.notes).slice(0, 500) : null,
       payment_method: o.payment.method === 'gcash' ? 'gcash' : 'cod', payment_status: 'unpaid', status: 'pending',
       total: o.total, delivery_fee: o.deliveryFee || 0, scheduled_for: o.scheduledFor || null, history: o.history || [],
+      track_token: o.trackToken || null,
       items: (o.items || []).map(function (i) {
         return { productId: i.productId, name: i.name, price: i.price, qty: i.qty, options: i.options || {}, optionsText: i.optionsText || '', lineTotal: i.lineTotal };
       })
@@ -459,6 +472,7 @@
       notes: r.notes || '', items: items,
       itemCount: items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0),
       subtotal: (Number(r.total) || 0) - (Number(r.delivery_fee) || 0), deliveryFee: Number(r.delivery_fee) || 0, total: Number(r.total) || 0,
+      trackToken: r.track_token || null,
       payment: { method: r.payment_method, status: r.payment_status },
       schedule: r.scheduled_for && r.scheduled_for !== 'As soon as possible' ? 'next-open' : 'now',
       scheduledFor: r.scheduled_for || 'As soon as possible'
@@ -473,6 +487,26 @@
   }
 
 
+
+  // ---------- Order tracking (customer side) ----------
+  var MY_ORDERS_KEY = 'cm.v1.myOrders';
+  function newToken() {
+    var a = new Uint8Array(16);
+    try { crypto.getRandomValues(a); } catch (e) { for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256); }
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  function trackUrl(o) {
+    var u = new URL('track.html', location.href);
+    u.search = '?o=' + encodeURIComponent(o.id) + (o.trackToken ? '&t=' + encodeURIComponent(o.trackToken) : '');
+    u.hash = '';
+    return u.toString();
+  }
+  function myOrders() { return read(MY_ORDERS_KEY, []); }
+  function rememberMyOrder(o) {
+    var l = myOrders().filter(function (x) { return x.id !== o.id; });
+    l.unshift({ id: o.id, t: o.trackToken, at: o.createdAt, total: o.total, n: o.itemCount || 0 });
+    write(MY_ORDERS_KEY, l.slice(0, 10));
+  }
   // ---------- Store settings (from the database; defaults are in CONFIG) ----------
   var settings = { paused: false, pausedMessage: '', gcashName: '', loaded: false };
   function applySettings(r) {
@@ -674,7 +708,8 @@
         When: o.scheduledFor || 'As soon as possible',
         Payment: paymentLabel(o.payment.method),
         Order: orderMessage(o),
-        Total: '₱' + o.total
+        Total: '₱' + o.total,
+        'Customer tracking link': o.saved === 'cloud' ? trackUrl(o) : '(not available)'
       })
     }).then(function (res) {
       return res.json().then(function (data) {
@@ -849,6 +884,16 @@
       if (!cloudReady()) return Promise.resolve();
       return cloud.ownerFetch('activity_log', { method: 'POST', body: { action: String(action).slice(0, 60), target: target ? String(target).slice(0, 80) : null, details: details ? String(details).slice(0, 500) : null }, headers: { Prefer: 'return=minimal' } }).catch(function () {});
     },
+    trackOrder: function (id, token, phone) {
+      return fetch(cloud.base() + '/rest/v1/rpc/track_order', {
+        method: 'POST', cache: 'no-store',
+        headers: cloud.headers(null, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ p_id: id, p_token: token || null, p_phone: phone || null })
+      }).then(function (res) {
+        if (!res.ok) return cloud.fail(res);
+        return res.text().then(function (t) { return t && t !== 'null' ? JSON.parse(t) : null; });
+      });
+    },
     listActivity: function (limit) { return cloud.ownerFetch('activity_log?select=*&order=created_at.desc&limit=' + (limit || 300)); },
     getOrder: function (id) {
       return cloud.ownerFetch('orders?select=*&id=eq.' + encodeURIComponent(id)).then(function (rows) {
@@ -917,6 +962,9 @@
   };
 
   window.CM = {
+    trackUrl: trackUrl,
+    myOrders: myOrders,
+    rememberMyOrder: rememberMyOrder,
     settings: settings,
     loadSettings: loadSettings,
     applySettings: applySettings,

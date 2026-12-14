@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/shop.css?v=202612141918">
+  <link rel="stylesheet" href="css/shop.css?v=202612141942">
 </head>
 <body>
 
@@ -26,6 +26,7 @@
         <img src="images/logo.svg" width="44" height="44" alt="">
         <span>Coco Mogu <em>&amp;</em> Fried Noodles</span>
       </a>
+      <a class="track-chip" id="my-orders" href="track.html" aria-label="My orders" title="Track my orders" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/></svg><span class="chip-text">My orders</span></a>
       <button type="button" class="cart-button" id="open-cart" aria-label="Open cart, 0 items">
         <svg class="cart-icon" width="23" height="20" viewBox="40 150 1010 880" fill="currentColor" aria-hidden="true"><path d="M116 166H267A66.5 66.5 0 0 1 333 233H967A66 66 0 0 1 1031 312L995 495C981 565 921 616 848 616H396L403 666A17 17 0 0 0 421 683H866A66.5 66.5 0 0 1 866 816H421C346 816 284 763 272 690L209 299H116A66.5 66.5 0 0 1 116 166Z"/><circle cx="450" cy="933" r="83"/><circle cx="816" cy="933" r="83"/></svg>
         <span class="cart-label">Cart</span>
@@ -317,9 +318,15 @@
               <p class="gcash-small" id="g-sent-text"></p>
             </div>
           </div>
+          <div class="track-box" id="d-track" hidden>
+            <p class="track-box-title">Track your order</p>
+            <p class="gcash-small">See when we confirm your order, verify your GCash payment and when it’s ready. Save this link, or come back to this website on this phone.</p>
+            <div class="track-link"><a id="d-track-link" href="#" target="_blank" rel="noopener">Open tracking page</a><button type="button" class="link-btn" id="d-track-copy">Copy link</button></div>
+          </div>
           <div class="done-actions">
+            <a class="btn" id="d-track-btn" href="#" hidden>Track my order</a>
             <button type="button" class="btn btn-outline" id="rate-order">Rate your order</button>
-            <button type="button" class="btn" id="order-again">Back to menu</button>
+            <button type="button" class="btn btn-outline" id="order-again">Back to menu</button>
           </div>
           <p class="done-note">Want to order again? Refresh this page, or tap Back to menu.</p>
         </div>
@@ -329,7 +336,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="js/store.js?v=202612141918"></script>
-  <script src="js/shop.js?v=202612141918"></script>
+  <script src="js/store.js?v=202612141942"></script>
+  <script src="js/shop.js?v=202612141942"></script>
 </body>
 </html>

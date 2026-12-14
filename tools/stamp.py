@@ -2,7 +2,7 @@
 Run before committing:  python3 tools/stamp.py"""
 import re, time
 v = time.strftime('%Y%m%d%H%M')
-for page in ('index.html', 'admin.html'):
+for page in ('index.html', 'admin.html', 'track.html'):
     s = open(page).read()
     s = re.sub(r'((?:href|src)="(?:css|js)/[\w.-]+\.(?:css|js))(\?v=\w+)?"', r'\1?v=' + v + '"', s)
     open(page, 'w').write(s)

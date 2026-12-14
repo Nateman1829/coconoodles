@@ -364,6 +364,14 @@
         if (!gc.hidden) {
           $('#d-gcash-amount').textContent = fmt.peso(saved.total);
         }
+        var canTrack = saved.saved === 'cloud';
+        $('#d-track').hidden = !canTrack; $('#d-track-btn').hidden = !canTrack;
+        if (canTrack) {
+          var url = CM.trackUrl(saved);
+          $('#d-track-link').href = url; $('#d-track-link').textContent = url.replace(/^https?:\/\//, '');
+          $('#d-track-btn').href = url;
+          $('#my-orders').hidden = false;
+        }
         CM.cart.clear();
         $('#checkout-form').reset();
         $('#address-field').hidden = true;
@@ -563,7 +571,8 @@
       })
       .then(function () { return CM.api.setPaymentReference(o.id, ref || '(screenshot)', gname); })
       .then(function () {
-        $('#g-sent-text').textContent = (ref ? 'Ref. ' + ref + (shotFile ? ' and your screenshot' : '') : 'Your screenshot') + ' reached us. We’ll check your GCash payment and confirm your order.';
+        $('#g-sent-text').textContent = (ref ? 'Ref. ' + ref + (shotFile ? ' and your screenshot' : '') : 'Your screenshot') + ' reached us. We’ll check your GCash payment and confirm your order.' +
+          (o.saved === 'cloud' ? ' Your tracking page will show “Payment verified” once we’ve checked it.' : '');
         $('#gcash-ref-form').hidden = true; $('#gcash-sent').hidden = false;
       })
       .catch(function (e3) {
@@ -575,6 +584,13 @@
   });
   $('#g-ref').addEventListener('input', function () { this.removeAttribute('aria-invalid'); });
 
+  $('#d-track-copy').addEventListener('click', function () {
+    var url = $('#d-track-link').href, btn = this;
+    var done = function () { btn.textContent = 'Copied!'; setTimeout(function () { btn.textContent = 'Copy link'; }, 1800); };
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, function () { prompt('Copy your tracking link:', url); });
+    else prompt('Copy your tracking link:', url);
+  });
+  if (CM.myOrders().length) $('#my-orders').hidden = false;
   $('#d-gcash-copy').addEventListener('click', function () {
     var num = CM.config.gcashNumber.replace(/\s/g, ''), btn = this;
     var done = function () { btn.textContent = 'Copied!'; setTimeout(function () { btn.textContent = 'Copy number'; }, 1800); };

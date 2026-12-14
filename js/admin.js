@@ -87,9 +87,9 @@
       var pending = S.orders.filter(function (o) { return o.status === 'pending'; }).length;
       var badge = $('#pending-badge');
       badge.hidden = !pending; badge.textContent = pending;
-      refreshPayments();
-      refreshFeedback();
-      if (CM.cloud.enabled() && CM.cloud.session()) return Promise.all([refreshStock(), CM.loadSettings().then(renderPauseChip)]);
+      var waits = [refreshPayments(), refreshFeedback()];
+      if (CM.cloud.enabled() && CM.cloud.session()) waits.push(refreshStock(), CM.loadSettings().then(renderPauseChip));
+      return Promise.all(waits);
     }); });
   }
 
@@ -509,7 +509,8 @@
       }).join('') + '</select></label></div>' +
       '<div class="row">' + (done ? '' : '<button type="button" class="btn btn-danger btn-small" data-cancel>Cancel order</button>') +
       '<button type="button" class="btn btn-outline btn-small" data-pay>' + (o.payment.status === 'paid' ? 'Mark as unpaid' : 'Mark as paid') + '</button>' +
-      '<button type="button" class="btn btn-outline btn-small" data-print>Print slip</button></div></div>' +
+      '<button type="button" class="btn btn-outline btn-small" data-print>Print slip</button>' +
+      (o.trackToken ? '<button type="button" class="btn btn-outline btn-small" data-track>Copy tracking link</button>' : '') + '</div></div>' +
       '<div class="d-sec"><h3>Customer</h3><p><b>' + esc(o.customer.name) + '</b></p><p><a href="tel:' + esc(o.customer.phone.replace(/\s/g, '')) + '">' + esc(o.customer.phone) + '</a> · <a href="sms:' + esc(o.customer.phone.replace(/\s/g, '')) + '">Text</a></p></div>' +
       '<div class="d-sec"><h3>' + (o.fulfillment.type === 'delivery' ? 'Delivery' : 'Pickup') + '</h3><p>' + (o.fulfillment.type === 'delivery' ? esc(o.fulfillment.address) : 'Customer picks up at the stall') + '</p>' +
       (o.schedule === 'next-open' ? '<p style="margin-top:6px"><b>When:</b> ' + esc(o.scheduledFor) + ' (ordered while closed)</p>' : '') +
@@ -535,6 +536,12 @@
       confirmBox('Cancel order <b>' + esc(o.id) + '</b> from ' + esc(o.customer.name) + '? The customer should be told by call or text.', 'Cancel order', true).then(function (ok) { if (ok) setStatus(o.id, 'cancelled'); });
     };
     $('[data-print]', body).onclick = function () { printSlip(o); };
+    if ($('[data-track]', body)) $('[data-track]', body).onclick = function () {
+      var url = CM.trackUrl(o);
+      var msg = 'Hi ' + o.customer.name.split(' ')[0] + '! Track your Coco Mogu order ' + o.id + ' here: ' + url;
+      if (navigator.clipboard) navigator.clipboard.writeText(msg).then(function () { toast('Copied. Paste it in a text or chat to the customer.'); }, function () { prompt('Copy this message:', msg); });
+      else prompt('Copy this message:', msg);
+    };
     $('[data-pay]', body).onclick = function () {
       CM.api.setPaymentStatus(o.id, o.payment.status === 'paid' ? 'unpaid' : 'paid').then(refreshAfterChange(o.id, 'Payment updated'));
     };

@@ -271,3 +271,58 @@ drop trigger if exists orders_log_insert on public.orders;
 create trigger orders_log_insert after insert on public.orders for each row execute function public.log_order_activity();
 drop trigger if exists orders_log_update on public.orders;
 create trigger orders_log_update after update on public.orders for each row execute function public.log_order_activity();
+
+-- =====================================================================
+-- Order tracking for customers (track.html)
+-- Customers still can't read the orders table. They can only call
+-- track_order() with their order ID plus the secret tracking code from
+-- their link, or plus the phone number they ordered with. It returns
+-- only what the tracking page needs (no address, no full phone number).
+-- =====================================================================
+alter table public.orders add column if not exists track_token text check (track_token is null or char_length(track_token) between 16 and 64);
+
+create or replace function public.track_order(p_id text, p_token text default null, p_phone text default null)
+returns json
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  o public.orders;
+  pay public.gcash_payments;
+  digits text;
+begin
+  if p_id is null or char_length(p_id) > 40 then return null; end if;
+  select * into o from public.orders where id = upper(trim(p_id));
+  if not found then return null; end if;
+  if p_token is not null and o.track_token is not null and p_token = o.track_token then
+    null;  -- secret link matches
+  elsif p_phone is not null and char_length(regexp_replace(p_phone, '\D', '', 'g')) >= 10
+        and right(regexp_replace(p_phone, '\D', '', 'g'), 10) = right(regexp_replace(o.customer_phone, '\D', '', 'g'), 10) then
+    null;  -- same phone number (last 10 digits, so 0917… and +63 917… both work)
+  else
+    return null;
+  end if;
+  select * into pay from public.gcash_payments where order_id = o.id order by created_at desc limit 1;
+  return json_build_object(
+    'id', o.id,
+    'created_at', o.created_at,
+    'first_name', split_part(o.customer_name, ' ', 1),
+    'status', o.status,
+    'fulfillment', o.fulfillment,
+    'scheduled_for', o.scheduled_for,
+    'total', o.total,
+    'delivery_fee', o.delivery_fee,
+    'payment_method', o.payment_method,
+    'payment_status', o.payment_status,
+    'history', o.history,
+    'items', (select coalesce(json_agg(json_build_object('name', i->>'name', 'qty', (i->>'qty')::int, 'options', i->>'optionsText')), '[]'::json)
+              from jsonb_array_elements(o.items) i),
+    'gcash', case when pay.id is null then null else json_build_object(
+      'status', pay.status, 'sent_at', pay.created_at,
+      'reference_end', right(coalesce(pay.reference_no, ''), 4)) end
+  );
+end $$;
+revoke all on function public.track_order(text, text, text) from public;
+grant execute on function public.track_order(text, text, text) to anon, authenticated;

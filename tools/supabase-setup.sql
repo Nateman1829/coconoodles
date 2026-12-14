@@ -449,5 +449,5 @@ update auth.users u
   from public.staff s
  where lower(u.email) = s.email and coalesce(u.raw_user_meta_data ->> 'display_name', '') = '';
 update auth.users
-   set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || public.name_meta('Nathan Aguisanda')
- where lower(email) = 'natejoaquinaguisanda@gmail.com' and coalesce(raw_user_meta_data ->> 'display_name', '') = '';
+   set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || public.name_meta('Owner')
+ where lower(email) = 'natejoaquinaguisanda@gmail.com' and coalesce(raw_user_meta_data ->> 'display_name', '') in ('', 'Admin Manager');

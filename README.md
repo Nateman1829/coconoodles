@@ -31,7 +31,7 @@ Plain HTML, CSS and JavaScript. No build step. Works on GitHub Pages.
 5. The order is **emailed to natejoaquinaguisanda@gmail.com** (Web3Forms) and saved in that browser.
 
 **Admin**
-- Sign in at `admin.html`. Once Supabase is connected (below), you sign in with your real Supabase admin email and password. Until then, the old demo login (admin / cocomogu) still works but isn't shown on screen; anyone who reads the code can find it.
+- Sign in at `admin.html` with your Supabase admin account (natejoaquinaguisanda@gmail.com and the password you set in Supabase). The old demo login no longer works.
 - Orders placed in the same browser appear in the dashboard. Orders from other customers' phones arrive by **email** until the backend exists.
 - Product changes (price, photo, availability, new items) are a **draft** until you press **Publish to website** — see below.
 
@@ -49,6 +49,14 @@ These settings are at the top of `js/store.js` in `CONFIG`:
 - `hours: { open: 10, close: 18 }`: opening hours in Philippine time (24-hour clock). The site shows "Open now" or "Closed now". Orders placed while closed are still accepted, but they're labeled for the next opening, and the email subject starts with "[FOR 10 AM …]".
 - `gcashNumber`: shown to GCash customers after they order. They can type their GCash reference number on the confirmation screen, and it's emailed to you (subject "GCash payment for CM-… – Ref …"). They can also text you a screenshot. Always check your GCash app before preparing the order.
 - `delivery`: delivery is free in Barangay 172 and nearby streets. If you change the fee or area, also update the text in `index.html`.
+
+## Database (Supabase)
+
+The site is connected to the Supabase project `oskyqzneeokorcwxxgvv` (Southeast Asia, Singapore). It was set up with `tools/supabase-setup.sql`.
+
+- **Orders:** each order is saved to the `orders` table and emailed to you. The admin reads every order, from any phone, from the database. Status and payment changes are saved there too.
+- **Expenses:** saved in the `expenses` table, so accounting is the same on every device. Expenses saved earlier in one browser move into the database the first time you open the admin there.
+- **GCash payments, screenshots and feedback** are covered below.
 
 ## GCash payments and screenshots (Supabase)
 

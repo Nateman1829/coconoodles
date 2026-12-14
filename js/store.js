@@ -41,7 +41,7 @@
     delivery: { fee: 0, area: 'Barangay 172 and nearby streets' },
     // Supabase: private storage for GCash payments and screenshots.
     // url looks like https://xxxx.supabase.co, key starts with sb_publishable_ (safe to publish).
-    supabase: { url: '', key: '', bucket: 'gcash-proofs', table: 'gcash_payments' },
+    supabase: { url: 'https://oskyqzneeokorcwxxgvv.supabase.co', key: 'sb_publishable_Vcm5yYhkiG0NqdFCqsT0jA_PZqPe0rf', bucket: 'gcash-proofs', table: 'gcash_payments' },
     // Where the live menu is published (GitHub Pages repository)
     github: { owner: 'Nateman1829', repo: 'coconoodles', branch: 'main', menuPath: 'data/menu.json', imageDir: 'images/menu' }
   };
@@ -322,9 +322,18 @@
     // Orders
     listOrders: function () {
       ensureSeeded();
-      var list = read(KEYS.orders, []);
-      list.sort(function (a, b) { return b.createdAt < a.createdAt ? -1 : 1; });
-      return later(list);
+      var local = read(KEYS.orders, []);
+      var sortNewest = function (l) { l.sort(function (a, b) { return b.createdAt < a.createdAt ? -1 : 1; }); return l; };
+      if (!cloudReady()) return later(sortNewest(local));
+      // Signed-in owner: every order from every phone comes from the database,
+      // plus any older orders saved only in this browser.
+      return cloud.listOrders().then(function (rows) {
+        var list = rows.map(orderFromRow), seen = {};
+        list.forEach(function (o) { seen[o.id] = true; });
+        cloudOrderIds = seen;
+        local.forEach(function (o) { if (!seen[o.id]) list.push(o); });
+        return sortNewest(list);
+      }).catch(function () { return sortNewest(local); });
     },
     createOrder: function (order) {
       ensureSeeded();
@@ -338,9 +347,19 @@
       o.history = [{ status: 'pending', at: o.createdAt }];
       list.push(o);
       write(KEYS.orders, list);
-      return later(o);
+      // Save to the database too (best effort; the order email has already been sent)
+      if (!cloud.enabled()) return later(o);
+      return cloud.insertOrder(orderToRow(o)).then(function () { o.saved = 'cloud'; return o; }, function () { return o; });
     },
     updateOrderStatus: function (id, status) {
+      if (cloudReady() && cloudOrderIds[id]) {
+        return cloud.getOrder(id).then(function (row) {
+          var history = (row.history || []).concat([{ status: status, at: new Date().toISOString() }]);
+          var patch = { status: status, history: history };
+          if (status === 'completed') patch.payment_status = 'paid';
+          return cloud.patchOrder(id, patch).then(function () { return orderFromRow(Object.assign(row, patch)); });
+        });
+      }
       var list = read(KEYS.orders, []);
       var o = list.filter(function (x) { return x.id === id; })[0];
       if (!o) return Promise.reject(new Error('Order not found'));
@@ -361,6 +380,7 @@
       return later(o);
     },
     setPaymentStatus: function (id, payStatus) {
+      if (cloudReady() && cloudOrderIds[id]) return cloud.patchOrder(id, { payment_status: payStatus }).then(function () { return true; });
       var list = read(KEYS.orders, []);
       var o = list.filter(function (x) { return x.id === id; })[0];
       if (!o) return Promise.reject(new Error('Order not found'));
@@ -372,11 +392,26 @@
     // Expenses
     listExpenses: function () {
       ensureSeeded();
-      var list = read(KEYS.expenses, []);
-      list.sort(function (a, b) { return b.date < a.date ? -1 : b.date > a.date ? 1 : 0; });
-      return later(list);
+      var sortByDate = function (l) { l.sort(function (a, b) { return b.date < a.date ? -1 : b.date > a.date ? 1 : 0; }); return l; };
+      var local = read(KEYS.expenses, []);
+      if (!cloudReady()) return later(sortByDate(local));
+      // Move expenses saved only in this browser into the database (once), then read them all from there
+      var moveLocal = local.reduce(function (p, e) {
+        return p.then(function () {
+          return cloud.insertExpense(expenseToRow(e)).then(function () {
+            write(KEYS.expenses, read(KEYS.expenses, []).filter(function (x) { return x.id !== e.id; }));
+          });
+        });
+      }, Promise.resolve());
+      return moveLocal.catch(function () {}).then(function () { return cloud.listExpenses(); })
+        .then(function (rows) { return sortByDate(rows.map(expenseFromRow).concat(read(KEYS.expenses, []))); })
+        .catch(function () { return sortByDate(read(KEYS.expenses, [])); });
     },
     addExpense: function (exp) {
+      if (cloudReady()) {
+        var row = expenseToRow(Object.assign({}, exp, { amount: Math.round(Math.max(0, Number(exp.amount) || 0) * 100) / 100 }));
+        return cloud.insertExpense(row).then(function (rows) { return expenseFromRow((rows && rows[0]) || row); });
+      }
       var list = read(KEYS.expenses, []);
       var e = clone(exp);
       e.id = uid('EXP-');
@@ -387,10 +422,52 @@
       return later(e);
     },
     deleteExpense: function (id) {
+      if (cloudReady() && /^db-/.test(id)) return cloud.deleteExpense(id.slice(3)).then(function () { return true; });
       write(KEYS.expenses, read(KEYS.expenses, []).filter(function (e) { return e.id !== id; }));
       return later(true);
     }
   };
+
+
+  // ---------- Database row <-> app shapes (orders, expenses) ----------
+  var cloudOrderIds = {};
+  function cloudReady() { return cloud.enabled() && !!cloud.session(); }
+  function orderToRow(o) {
+    return {
+      id: o.id, created_at: o.createdAt,
+      customer_name: String(o.customer.name || '').slice(0, 80), customer_phone: String(o.customer.phone || '').slice(0, 30),
+      fulfillment: o.fulfillment.type === 'delivery' ? 'delivery' : 'pickup',
+      address: o.fulfillment.type === 'delivery' ? String(o.fulfillment.address || '').slice(0, 300) : null,
+      notes: o.notes ? String(o.notes).slice(0, 500) : null,
+      payment_method: o.payment.method === 'gcash' ? 'gcash' : 'cod', payment_status: 'unpaid', status: 'pending',
+      total: o.total, scheduled_for: o.scheduledFor || null, history: o.history || [],
+      items: (o.items || []).map(function (i) {
+        return { productId: i.productId, name: i.name, price: i.price, qty: i.qty, options: i.options || {}, optionsText: i.optionsText || '', lineTotal: i.lineTotal };
+      })
+    };
+  }
+  function orderFromRow(r) {
+    var items = Array.isArray(r.items) ? r.items : [];
+    return {
+      id: r.id, source: 'website', createdAt: r.created_at, status: r.status,
+      history: Array.isArray(r.history) && r.history.length ? r.history : [{ status: 'pending', at: r.created_at }],
+      customer: { name: r.customer_name || '', phone: r.customer_phone || '' },
+      fulfillment: { type: r.fulfillment, address: r.address || '' },
+      notes: r.notes || '', items: items,
+      itemCount: items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0),
+      subtotal: Number(r.total) || 0, total: Number(r.total) || 0,
+      payment: { method: r.payment_method, status: r.payment_status },
+      schedule: r.scheduled_for && r.scheduled_for !== 'As soon as possible' ? 'next-open' : 'now',
+      scheduledFor: r.scheduled_for || 'As soon as possible'
+    };
+  }
+  function expenseToRow(e) {
+    return { name: String(e.name || '').slice(0, 120), category: e.category ? String(e.category).slice(0, 60) : null,
+      amount: Math.round(Math.max(0, Number(e.amount) || 0) * 100) / 100, spent_on: e.date, notes: e.notes ? String(e.notes).slice(0, 500) : null };
+  }
+  function expenseFromRow(r) {
+    return { id: 'db-' + r.id, source: 'admin', name: r.name, category: r.category || '', amount: Number(r.amount) || 0, date: r.spent_on, notes: r.notes || '' };
+  }
 
   // ---------- Cart (this browser only) ----------
   var listeners = [];
@@ -702,6 +779,34 @@
         });
       }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
     },
+    insertOrder: function (row) {
+      return fetch(cloud.base() + '/rest/v1/orders', {
+        method: 'POST', headers: cloud.headers(null, { 'Content-Type': 'application/json', Prefer: 'return=minimal' }), body: JSON.stringify(row)
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return true; });
+    },
+    ownerFetch: function (path, opts) {
+      opts = opts || {};
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/rest/v1/' + path, {
+          method: opts.method || 'GET',
+          headers: cloud.headers(t, Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {})),
+          body: opts.body ? JSON.stringify(opts.body) : undefined
+        });
+      }).then(function (res) {
+        if (!res.ok) return cloud.fail(res);
+        return res.status === 204 ? null : res.text().then(function (t) { return t ? JSON.parse(t) : null; });
+      });
+    },
+    listOrders: function () { return cloud.ownerFetch('orders?select=*&order=created_at.desc&limit=2000'); },
+    getOrder: function (id) {
+      return cloud.ownerFetch('orders?select=*&id=eq.' + encodeURIComponent(id)).then(function (rows) {
+        if (!rows || !rows[0]) throw new Error('Order not found'); return rows[0];
+      });
+    },
+    patchOrder: function (id, patch) { return cloud.ownerFetch('orders?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: patch, headers: { Prefer: 'return=minimal' } }); },
+    listExpenses: function () { return cloud.ownerFetch('expenses?select=*&order=spent_on.desc&limit=2000'); },
+    insertExpense: function (row) { return cloud.ownerFetch('expenses', { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); },
+    deleteExpense: function (id) { return cloud.ownerFetch('expenses?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); },
     listPayments: function () {
       return cloud.token().then(function (t) {
         return fetch(cloud.base() + '/rest/v1/' + CONFIG.supabase.table + '?select=*&order=created_at.desc&limit=300', { headers: cloud.headers(t) });

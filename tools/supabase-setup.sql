@@ -461,3 +461,51 @@ begin
 end $$;
 drop trigger if exists staff_log on public.staff;
 create trigger staff_log after insert or update or delete on public.staff for each row execute function public.log_staff_change();
+
+-- =====================================================================
+-- Display names for logins (Supabase → Authentication → Users)
+-- Team members get the name you typed in admin → Team, now and whenever
+-- you change it, even if you create their login later.
+-- The owner's name can be changed in admin → Team → "Your display name".
+-- =====================================================================
+create or replace function public.name_meta(p_name text) returns jsonb
+language sql immutable as $$
+  select jsonb_build_object('display_name', p_name, 'full_name', p_name, 'name', p_name)
+$$;
+
+-- When a team member is added or renamed, update their login's display name
+create or replace function public.sync_staff_display_name() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  update auth.users
+     set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || public.name_meta(new.name)
+   where lower(email) = new.email;
+  return new;
+end $$;
+drop trigger if exists staff_display_name on public.staff;
+create trigger staff_display_name after insert or update of name on public.staff
+  for each row execute function public.sync_staff_display_name();
+
+-- When you create a login in Supabase for someone already on the team, give it their name
+create or replace function public.name_new_login() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare n text;
+begin
+  select s.name into n from public.staff s where s.email = lower(new.email);
+  if n is not null and coalesce(new.raw_user_meta_data ->> 'display_name', '') = '' then
+    new.raw_user_meta_data := coalesce(new.raw_user_meta_data, '{}'::jsonb) || public.name_meta(n);
+  end if;
+  return new;
+end $$;
+drop trigger if exists name_new_login on auth.users;
+create trigger name_new_login before insert on auth.users
+  for each row execute function public.name_new_login();
+
+-- Fill in names for logins that already exist (doesn't overwrite a name you already set)
+update auth.users u
+   set raw_user_meta_data = coalesce(u.raw_user_meta_data, '{}'::jsonb) || public.name_meta(s.name)
+  from public.staff s
+ where lower(u.email) = s.email and coalesce(u.raw_user_meta_data ->> 'display_name', '') = '';
+update auth.users
+   set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || public.name_meta('Nathan Aguisanda')
+ where lower(email) = 'natejoaquinaguisanda@gmail.com' and coalesce(raw_user_meta_data ->> 'display_name', '') = '';

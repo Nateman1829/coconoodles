@@ -1599,8 +1599,8 @@
   function applyAccess() {
     $$('[data-nav]').forEach(function (a) { a.hidden = !can(a.dataset.nav); });
     var a = S.access || {};
-    $('#admin-chip').textContent = a.role === 'owner' ? (a.email || (session() || {}).user || 'Owner') : (a.name + ' · Staff');
-    $('#admin-chip').title = a.role === 'owner' ? 'Owner: full access' : 'Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
+    $('#admin-chip').textContent = a.role === 'owner' ? (a.name && a.name !== 'Owner' ? a.name + ' · Owner' : (a.email || (session() || {}).user || 'Owner')) : (a.name + ' · Staff');
+    $('#admin-chip').title = a.role === 'owner' ? (a.email || '') + ' · full access' : 'Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
     $('#alert-toggle').hidden = !canAny(ORDER_READERS);
   }
   function noAccessView() {
@@ -1625,7 +1625,12 @@
     if (!S.team.list) { v.innerHTML = '<div class="panel"><p class="empty">Loading your team…</p></div>'; loadTeam().then(function () { if (S.view === 'team') renderTeam(); }); return; }
     var list = S.team.list;
     var adminUrl = new URL('admin.html', location.href).toString();
+    var myName = (S.access && S.access.name !== 'Owner' && S.access.name) || '';
     v.innerHTML = (S.team.error ? '<p class="form-error">' + esc(S.team.error) + '</p>' : '') +
+      '<div class="panel"><form id="me-form" class="me-form" novalidate><div class="field"><label for="me-name">Your display name <span class="opt">(owner · ' + esc((S.access && S.access.email) || '') + ')</span></label>' +
+      '<input id="me-name" maxlength="60" value="' + esc(myName) + '" placeholder="e.g. Nathan Aguisanda"></div>' +
+      '<button type="submit" class="btn btn-outline">Save name</button></form>' +
+      '<p class="sub-note">Shown at the top of the admin and in the Display name column under Supabase → Authentication → Users. Team members get the name you give them below.</p></div>' +
       '<div class="panel"><div class="panel-head"><div><h2>Your team</h2><p>Each person signs in with their own email and only sees the sections you tick. You (the owner) always have full access.</p></div>' +
       '<button type="button" class="btn" data-team-add>Add team member</button></div>' +
       (list.length ? '<div class="team-list">' + list.map(function (m) {
@@ -1644,6 +1649,16 @@
       '<li>In <b>Supabase → Authentication → Users</b>, click <b>Add user → Create new user</b>. Enter the same email and a password, and tick <b>Auto Confirm User</b>.</li>' +
       '<li>Give them the password and this link: <a href="' + esc(adminUrl) + '">' + esc(adminUrl.replace(/^https?:\/\//, '')) + '</a></li></ol>' +
       '<p class="sub-note">To stop someone’s access right away, click <b>Turn off</b>. They lose access the next time the page loads or changes anything.</p></div>';
+    $('#me-form').onsubmit = function (e) {
+      e.preventDefault();
+      var n = $('#me-name').value.trim(), btn = $('#me-form button');
+      if (!n) { toast('Enter a name'); return; }
+      btn.disabled = true; btn.textContent = 'Saving…';
+      CM.cloud.updateMyName(n).then(function () {
+        S.access.name = n; applyAccess(); toast('Display name saved');
+      }).catch(function (err) { toast('Could not save: ' + (err.message || 'try again')); })
+        .then(function () { btn.disabled = false; btn.textContent = 'Save name'; });
+    };
     v.onclick = function (e) {
       if (e.target.closest('[data-team-add]')) { memberForm(null); return; }
       var card = e.target.closest('[data-member]'); if (!card) return;

@@ -470,3 +470,8 @@ td .sub { display: block; color: var(--muted); font-size: 13px; }
   .side-nav a { min-height: 40px; padding: 7px 12px; }
   .side-foot { padding-top: 10px; }
 }
+
+.me-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.me-form .field { flex: 1 1 280px; margin: 0; }
+.me-form .btn { min-height: 44px; }
+.me-form + .sub-note { margin-top: 8px; }

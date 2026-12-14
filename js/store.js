@@ -810,7 +810,9 @@
     // owner side
     session: function () { return read(CLOUD_SESSION_KEY, null); },
     saveSession: function (d) {
-      var s = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, email: (d.user && d.user.email) || (cloud.session() || {}).email || '' };
+      var meta = (d.user && d.user.user_metadata) || {};
+      var s = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, email: (d.user && d.user.email) || (cloud.session() || {}).email || '',
+        name: meta.display_name || meta.full_name || meta.name || (cloud.session() || {}).name || '' };
       write(KEYS.cloudSession, s); return s;
     },
     signIn: function (email, password) {
@@ -897,12 +899,24 @@
         return res.text().then(function (t) { return t && t !== 'null' ? JSON.parse(t) : null; });
       });
     },
+    // Change the signed-in person's display name (shown in Supabase → Authentication → Users)
+    updateMyName: function (name) {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/auth/v1/user', {
+          method: 'PUT', headers: cloud.headers(t, { 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ data: { display_name: name, full_name: name, name: name } })
+        });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); }).then(function () {
+        var s = cloud.session(); if (s) { s.name = name; write(KEYS.cloudSession, s); }
+        return name;
+      });
+    },
     isOwner: function () { return ((cloud.session() || {}).email || '').toLowerCase() === CONFIG.ownerEmail; },
     // What the signed-in person may open: owner = everything; staff = the sections the owner gave them
     myAccess: function () {
       var email = ((cloud.session() || {}).email || '').toLowerCase();
       if (!email) return Promise.resolve(null);
-      if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: 'Owner', email: email, sections: null });
+      if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: (cloud.session() || {}).name || 'Owner', email: email, sections: null });
       return cloud.ownerFetch('staff?select=*&email=eq.' + encodeURIComponent(email)).then(function (rows) {
         var r = rows && rows[0];
         return r && r.active ? { role: 'staff', name: r.name, email: email, sections: r.sections || [] } : null;

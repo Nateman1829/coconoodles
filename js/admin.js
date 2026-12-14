@@ -1609,7 +1609,7 @@
     $('#view').innerHTML = '<div class="panel"><div class="panel-head"><div><h2>You don’t have access to any section yet</h2><p>Ask the owner to give you access under Team.</p></div></div></div>';
   }
 
-  S.team = { list: null, error: '' };
+  S.team = { list: null, error: '', mode: 'grid', dirty: false };
   function teamName(email) {
     var m = (S.team.list || []).filter(function (x) { return x.email === String(email).toLowerCase(); })[0];
     return m ? m.name : null;
@@ -1633,22 +1633,22 @@
       '<p class="sub-note">Shown at the top of the admin and in the Display name column under Supabase → Authentication → Users. Team members get the name you give them below.</p></div>' +
       '<div class="panel"><div class="panel-head"><div><h2>Your team</h2><p>Each person signs in with their own email and only sees the sections you tick. You (the owner) always have full access.</p></div>' +
       '<button type="button" class="btn" data-team-add>Add team member</button></div>' +
-      (list.length ? '<div class="team-list">' + list.map(function (m) {
-        var p = presetOf(m.sections || []);
-        return '<article class="team-card' + (m.active ? '' : ' off') + '" data-member="' + esc(m.email) + '">' +
-          '<div class="team-top"><span class="team-avatar" aria-hidden="true">' + esc(m.name.charAt(0).toUpperCase()) + '</span><div><b>' + esc(m.name) + '</b><span class="sub">' + esc(m.email) + '</span></div>' +
-          '<span class="stock-pill ' + (m.active ? 's-ok' : 's-untracked') + '">' + (m.active ? 'Active' : 'Turned off') + '</span></div>' +
-          '<p class="team-role">' + esc(p === 'custom' ? 'Custom access' : PRESETS[p].label) + '</p>' +
-          '<div class="team-chips">' + SECTIONS.filter(function (s) { return (m.sections || []).indexOf(s[0]) >= 0; }).map(function (s) { return '<span>' + esc(s[1]) + '</span>'; }).join('') + '</div>' +
-          '<div class="team-actions"><button type="button" class="btn btn-outline btn-small" data-team-edit>Edit access</button>' +
-          '<button type="button" class="btn btn-outline btn-small" data-team-toggle>' + (m.active ? 'Turn off' : 'Turn on') + '</button>' +
-          '<button type="button" class="btn btn-danger btn-small" data-team-del>Remove</button></div></article>';
-      }).join('') + '</div>' : '<p class="empty">No team members yet. Add a cashier, a kitchen helper or a manager and choose what they can open.</p>') + '</div>' +
+      (list.length ? '<div class="seg team-mode" role="group" aria-label="Team view">' +
+        '<button type="button" class="' + (S.team.mode !== 'cards' ? 'on' : '') + '" data-team-mode="grid">Permission grid</button>' +
+        '<button type="button" class="' + (S.team.mode === 'cards' ? 'on' : '') + '" data-team-mode="cards">People</button></div>' +
+        (S.team.mode === 'cards' ? teamCards(list) : permGrid(list))
+        : '<p class="empty">No team members yet. Add a cashier, a kitchen helper or a manager and choose what they can open.</p>') + '</div>' +
       '<div class="panel"><div class="panel-head"><div><h2>How to give someone a login</h2><p>Supabase handles passwords, so this takes two steps.</p></div></div>' +
       '<ol class="team-steps"><li><b>Add them here</b> with their email and the sections they need.</li>' +
       '<li>In <b>Supabase → Authentication → Users</b>, click <b>Add user → Create new user</b>. Enter the same email and a password, and tick <b>Auto Confirm User</b>.</li>' +
       '<li>Give them the password and this link: <a href="' + esc(adminUrl) + '">' + esc(adminUrl.replace(/^https?:\/\//, '')) + '</a></li></ol>' +
       '<p class="sub-note">To stop someone’s access right away, click <b>Turn off</b>. They lose access the next time the page loads or changes anything.</p></div>';
+    bindGrid(list);
+    $$('[data-team-mode]').forEach(function (b) { b.onclick = function () {
+      var go = function () { S.team.dirty = false; S.team.mode = b.dataset.teamMode; renderTeam(); };
+      if (S.team.dirty) confirmBox('You have unsaved access changes. Discard them?', 'Discard changes', true).then(function (ok) { if (ok) go(); });
+      else go();
+    }; });
     $('#me-form').onsubmit = function (e) {
       e.preventDefault();
       var n = $('#me-name').value.trim(), btn = $('#me-form button');
@@ -1681,6 +1681,107 @@
       }
     };
   }
+  function teamCards(list) {
+    return '<div class="team-list">' + list.map(function (m) {
+        var p = presetOf(m.sections || []);
+        return '<article class="team-card' + (m.active ? '' : ' off') + '" data-member="' + esc(m.email) + '">' +
+          '<div class="team-top"><span class="team-avatar" aria-hidden="true">' + esc(m.name.charAt(0).toUpperCase()) + '</span><div><b>' + esc(m.name) + '</b><span class="sub">' + esc(m.email) + '</span></div>' +
+          '<span class="stock-pill ' + (m.active ? 's-ok' : 's-untracked') + '">' + (m.active ? 'Active' : 'Turned off') + '</span></div>' +
+          '<p class="team-role">' + esc(p === 'custom' ? 'Custom access' : PRESETS[p].label) + '</p>' +
+          '<div class="team-chips">' + SECTIONS.filter(function (s) { return (m.sections || []).indexOf(s[0]) >= 0; }).map(function (s) { return '<span>' + esc(s[1]) + '</span>'; }).join('') + '</div>' +
+          '<div class="team-actions"><button type="button" class="btn btn-outline btn-small" data-team-edit>Edit access</button>' +
+          '<button type="button" class="btn btn-outline btn-small" data-team-toggle>' + (m.active ? 'Turn off' : 'Turn on') + '</button>' +
+          '<button type="button" class="btn btn-danger btn-small" data-team-del>Remove</button></div></article>';
+      }).join('') + '</div>';
+  }
+
+  var SHORT = { dashboard: 'Dashboard', orders: 'Orders', payments: 'GCash', customers: 'Customers', feedback: 'Feedback', products: 'Products', inventory: 'Inventory',
+    accounting: 'Accounting', analytics: 'Analytics', reports: 'Reports', activity: 'Activity', settings: 'Settings' };
+  function permGrid(list) {
+    var me = S.access || {};
+    var head = '<tr><th class="pg-who" scope="col">Person</th><th scope="col" class="pg-act">Active</th>' + SECTIONS.map(function (s) {
+      return '<th scope="col"><button type="button" class="pg-col" data-col="' + s[0] + '" title="' + esc(s[1] + ': ' + s[2] + '. Click to tick or untick for everyone.') + '">' + esc(SHORT[s[0]]) + '</button></th>';
+    }).join('') + '<th scope="col"><span class="pg-col pg-col-lock" title="Only the owner can open Team and change who can see what.">Team</span></th></tr>';
+    var ownerRow = '<tr class="pg-owner"><th class="pg-who" scope="row"><b>' + esc(me.name && me.name !== 'Owner' ? me.name : 'You') + '</b><span class="sub">Owner · always full access</span></th>' +
+      '<td class="pg-act"><span class="pg-lock" aria-label="Active">✓</span></td>' +
+      SECTIONS.map(function () { return '<td><span class="pg-lock" aria-label="Allowed">✓</span></td>'; }).join('') +
+      '<td><span class="pg-lock" aria-label="Allowed">✓</span></td></tr>';
+    var rows = list.map(function (m) {
+      return '<tr data-pg="' + esc(m.email) + '"' + (m.active ? '' : ' class="pg-off"') + '><th class="pg-who" scope="row"><b>' + esc(m.name) + '</b><span class="sub">' + esc(m.email) + '</span>' +
+        '<span class="pg-acts"><button type="button" class="link-btn" data-pg-edit>Edit</button><button type="button" class="link-btn danger" data-pg-del>Remove</button></span></th>' +
+        '<td class="pg-act"><label class="tgl"><input type="checkbox" data-active' + (m.active ? ' checked' : '') + '><span aria-hidden="true"></span><span class="sr-only">' + esc(m.name) + ' can sign in</span></label></td>' +
+        SECTIONS.map(function (s) {
+          return '<td><input type="checkbox" class="pg-box" data-sec="' + s[0] + '"' + ((m.sections || []).indexOf(s[0]) >= 0 ? ' checked' : '') + ' aria-label="' + esc(m.name + ': ' + s[1]) + '"></td>';
+        }).join('') +
+        '<td><span class="pg-no" title="Only the owner can open Team" aria-label="Owner only"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span></td></tr>';
+    }).join('');
+    return '<p class="sub-note pg-hint">Tick what each person can open, then click <b>Save changes</b>. Click a column name to tick or untick it for everyone. <b>Team</b> 🔒 is owner only: no staff role, not even Manager, can open it.</p>' +
+      '<div class="pg-wrap"><table class="perm-grid"><thead>' + head + '</thead><tbody>' + ownerRow + rows + '</tbody></table></div>' +
+      '<div class="pg-bar"><p class="form-error" id="pg-err" hidden></p><span class="sub-note" id="pg-count">No changes</span>' +
+      '<button type="button" class="btn btn-outline btn-small" data-pg-undo disabled>Undo</button><button type="button" class="btn" data-pg-save disabled>Save changes</button></div>';
+  }
+  function gridState(list) {
+    return $$('tr[data-pg]').map(function (tr) {
+      var m = list.filter(function (x) { return x.email === tr.dataset.pg; })[0];
+      var secs = $$('.pg-box', tr).filter(function (b) { return b.checked; }).map(function (b) { return b.dataset.sec; });
+      var active = $('[data-active]', tr).checked;
+      var changed = active !== m.active || secs.slice().sort().join() !== (m.sections || []).slice().sort().join();
+      tr.classList.toggle('pg-dirty', changed);
+      tr.classList.toggle('pg-off', !active);
+      return { m: m, secs: secs, active: active, changed: changed };
+    });
+  }
+  function bindGrid(list) {
+    var wrap = $('.perm-grid'); if (!wrap) return;
+    function refresh() {
+      var st = gridState(list), n = st.filter(function (x) { return x.changed; }).length;
+      $('#pg-count').textContent = n ? n + (n === 1 ? ' person changed' : ' people changed') : 'No changes';
+      $('[data-pg-save]').disabled = !n; $('[data-pg-undo]').disabled = !n;
+      $('#pg-err').hidden = true;
+      S.team.dirty = n > 0;
+    }
+    wrap.onchange = refresh;
+    wrap.onclick = function (e) {
+      var col = e.target.closest('[data-col]');
+      if (col) {
+        var boxes = $$('tr[data-pg] .pg-box[data-sec="' + col.dataset.col + '"]');
+        var allOn = boxes.length && boxes.every(function (b) { return b.checked; });
+        boxes.forEach(function (b) { b.checked = !allOn; });
+        refresh(); return;
+      }
+      var tr = e.target.closest('tr[data-pg]'); if (!tr) return;
+      var m = list.filter(function (x) { return x.email === tr.dataset.pg; })[0];
+      if (e.target.closest('[data-pg-edit]')) memberForm(m);
+      if (e.target.closest('[data-pg-del]')) {
+        confirmBox('Remove <b>' + esc(m.name) + '</b> (' + esc(m.email) + ') from your team? Also delete their login in Supabase → Authentication → Users.', 'Remove', true).then(function (ok) {
+          if (!ok) return;
+          CM.cloud.deleteStaff(m.email).then(function () { S.team.list = list.filter(function (x) { return x !== m; }); renderTeam(); toast(m.name + ' removed'); })
+            .catch(function (err) { toast('Could not remove: ' + (err.message || 'try again')); });
+        });
+      }
+    };
+    $('[data-pg-undo]').onclick = function () { S.team.dirty = false; renderTeam(); };
+    $('[data-pg-save]').onclick = function () {
+      var btn = this, changed = gridState(list).filter(function (x) { return x.changed; });
+      var empty = changed.filter(function (x) { return x.active && !x.secs.length; });
+      if (empty.length) {
+        var err = $('#pg-err'); err.textContent = empty.map(function (x) { return x.m.name; }).join(', ') + ' would have nothing to open. Tick at least one section, or turn them off.'; err.hidden = false; return;
+      }
+      btn.disabled = true; btn.textContent = 'Saving…';
+      changed.reduce(function (p, x) {
+        return p.then(function () {
+          return CM.cloud.saveStaff({ email: x.m.email, name: x.m.name, sections: x.secs, active: x.active, updated_at: new Date().toISOString() })
+            .then(function () { x.m.sections = x.secs; x.m.active = x.active; });
+        });
+      }, Promise.resolve()).then(function () {
+        S.team.dirty = false; renderTeam();
+        toast('Access saved for ' + changed.length + (changed.length === 1 ? ' person' : ' people') + '. It applies the next time they open or refresh the admin.');
+      }).catch(function (e2) {
+        btn.disabled = false; btn.textContent = 'Save changes';
+        var err = $('#pg-err'); err.textContent = 'Could not save: ' + (e2.message || 'try again'); err.hidden = false;
+      });
+    };
+  }
   function memberForm(m) {
     var editing = !!m;
     m = m || { email: '', name: '', sections: PRESETS.cashier.sections.slice(), active: true };
@@ -1695,7 +1796,7 @@
       '<fieldset class="sec-grid"><legend>What they can open</legend>' + SECTIONS.map(function (s) {
         return '<label class="sec-opt"><input type="checkbox" value="' + s[0] + '"' + (m.sections.indexOf(s[0]) >= 0 ? ' checked' : '') + '><span><b>' + esc(s[1]) + '</b><small>' + esc(s[2]) + '</small></span></label>';
       }).join('') + '</fieldset>' +
-      '<p class="sub-note">Only you can open <b>Team</b>.</p>' +
+      '<p class="sub-note">Only you, the owner, can open <b>Team</b>. No role can be given access to it, not even Manager.</p>' +
       '<p class="form-error" id="m-err" hidden></p><div class="modal-actions"><button type="button" class="btn btn-outline" data-close>Cancel</button><button type="submit" class="btn">' + (editing ? 'Save access' : 'Add to team') + '</button></div></form>',
       function (body) {
         var boxes = function () { return $$('.sec-opt input', body); };

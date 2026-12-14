@@ -1,4 +1,4 @@
-/* Coco Mogu and Fried Noodles — customer site (js/shop.js)
+/* Coco Mogu Snack House — customer site (js/shop.js)
    Menu → options → cart → checkout → order submitted.
    All data goes through window.CM (js/store.js). */
 

@@ -1,4 +1,4 @@
-/* Coco Mogu and Fried Noodles — admin dashboard (js/admin.js)
+/* Coco Mogu Snack House — admin dashboard (js/admin.js)
    Front-end demonstration. All data comes from window.CM.api (js/store.js),
    which stores it in this browser for now and can be swapped for a backend.
    NOTE: the login below is a demo only. Real authentication and
@@ -1540,7 +1540,7 @@
     var c = CM.config;
     var slip = $('#print-slip') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'print-slip' }));
     slip.innerHTML =
-      '<div class="slip"><div class="slip-head"><b>Coco Mogu &amp; Fried Noodles</b><span>38 Sapphire - Franville V St., Brgy. 172, Caloocan</span><span>' + esc(c.phone) + '</span></div>' +
+      '<div class="slip"><div class="slip-head"><b>Coco Mogu Snack House</b><span>38 Sapphire - Franville V St., Brgy. 172, Caloocan</span><span>' + esc(c.phone) + '</span></div>' +
       '<div class="slip-id"><b>' + esc(o.id) + '</b><span>' + fmt.dateTime(o.createdAt) + '</span></div>' +
       '<div class="slip-big">' + (o.fulfillment.type === 'delivery' ? 'DELIVERY' : 'PICKUP') + '</div>' +
       '<div class="slip-sec"><b>' + esc(o.customer.name) + '</b><span>' + esc(o.customer.phone) + '</span>' +

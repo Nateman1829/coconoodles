@@ -1,4 +1,4 @@
-/* Coco Mogu and Fried Noodles — customer site
+/* Coco Mogu Snack House — customer site
    Colors: cream #FBF4E6 · ink #1E2A1B · green #2F6B3A */
 
 :root {
@@ -58,7 +58,7 @@ button { font: inherit; color: inherit; }
 .site-header.scrolled { border-bottom-color: var(--line); }
 .header-inner { display: flex; align-items: center; gap: 16px 24px; padding-top: 12px; padding-bottom: 12px; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); text-decoration: none; font-family: var(--display); font-weight: 800; font-size: 21px; line-height: 1; margin-right: auto; }
-.brand em { font-style: normal; color: var(--green); }
+.brand em { font-style: normal; color: var(--green); white-space: nowrap; }
 .cart-button {
   position: relative; display: inline-flex; align-items: center; gap: 8px;
   min-height: 46px; padding: 8px 18px 8px 14px; border-radius: 999px;

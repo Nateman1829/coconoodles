@@ -1,4 +1,4 @@
-# Coco Mogu and Fried Noodles — ordering website + admin dashboard
+# Coco Mogu Snack House — ordering website + admin dashboard
 
 **Live website:** https://nateman1829.github.io/coconoodles/
 **Admin dashboard:** https://nateman1829.github.io/coconoodles/admin.html

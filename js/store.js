@@ -1,5 +1,5 @@
 /* =====================================================================
-   Coco Mogu and Fried Noodles — shared data layer  (js/store.js)
+   Coco Mogu Snack House — shared data layer  (js/store.js)
    ---------------------------------------------------------------------
    Used by BOTH the customer site (index.html) and the admin dashboard
    (admin.html). Everything is stored in the browser (localStorage) for
@@ -30,7 +30,7 @@
 
   // ---------- Settings ----------
   var CONFIG = {
-    shopName: 'Coco Mogu and Fried Noodles',
+    shopName: 'Coco Mogu Snack House',
     orderEmail: 'natejoaquinaguisanda@gmail.com',
     ownerEmail: 'natejoaquinaguisanda@gmail.com',
     web3formsKey: '9dc47679-23e3-4d6e-a96d-d63c253fdbb9',

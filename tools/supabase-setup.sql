@@ -326,3 +326,138 @@ begin
 end $$;
 revoke all on function public.track_order(text, text, text) from public;
 grant execute on function public.track_order(text, text, text) to anon, authenticated;
+
+-- =====================================================================
+-- Team members with limited access (admin → Team)
+-- The owner (natejoaquinaguisanda@gmail.com) can do everything.
+-- Each staff member can only see and change the sections the owner
+-- ticks for them. The database enforces this, not just the website.
+-- Sections: dashboard, orders, payments, customers, feedback, products,
+--           inventory, accounting, analytics, reports, activity, settings
+-- =====================================================================
+create table if not exists public.staff (
+  email text primary key check (email = lower(email) and char_length(email) between 5 and 120),
+  name text not null check (char_length(name) between 1 and 60),
+  sections text[] not null default '{}',
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.staff enable row level security;
+grant select, insert, update, delete on public.staff to authenticated;
+
+-- Can the signed-in person use this section?
+create or replace function public.staff_can(p_section text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_owner() or exists (
+    select 1 from public.staff s
+    where s.email = lower(coalesce(auth.jwt() ->> 'email', '')) and s.active and p_section = any(s.sections))
+$$;
+create or replace function public.staff_can_any(p_sections text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_owner() or exists (
+    select 1 from public.staff s
+    where s.email = lower(coalesce(auth.jwt() ->> 'email', '')) and s.active and s.sections && p_sections)
+$$;
+create or replace function public.is_team() returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_owner() or exists (
+    select 1 from public.staff s where s.email = lower(coalesce(auth.jwt() ->> 'email', '')) and s.active)
+$$;
+grant execute on function public.staff_can(text), public.staff_can_any(text[]), public.is_team() to authenticated;
+
+drop policy if exists "Owner manages the team" on public.staff;
+create policy "Owner manages the team" on public.staff for all to authenticated
+  using (public.is_owner()) with check (public.is_owner() and email <> 'natejoaquinaguisanda@gmail.com');
+drop policy if exists "Staff can see their own access" on public.staff;
+create policy "Staff can see their own access" on public.staff for select to authenticated
+  using (email = lower(coalesce(auth.jwt() ->> 'email', '')));
+
+-- Orders: read for anyone with an orders-based section; change for Orders or GCash payments
+drop policy if exists "Owner can see orders" on public.orders;
+drop policy if exists "Team can see orders" on public.orders;
+create policy "Team can see orders" on public.orders for select to authenticated
+  using (public.staff_can_any(array['dashboard','orders','payments','customers','accounting','analytics','reports']));
+drop policy if exists "Owner can update orders" on public.orders;
+drop policy if exists "Team can update orders" on public.orders;
+create policy "Team can update orders" on public.orders for update to authenticated
+  using (public.staff_can_any(array['orders','payments'])) with check (public.staff_can_any(array['orders','payments']));
+
+-- GCash payments and screenshots
+drop policy if exists "Owner can see payments" on public.gcash_payments;
+drop policy if exists "Team can see payments" on public.gcash_payments;
+create policy "Team can see payments" on public.gcash_payments for select to authenticated using (public.staff_can('payments'));
+drop policy if exists "Owner can update payments" on public.gcash_payments;
+drop policy if exists "Team can update payments" on public.gcash_payments;
+create policy "Team can update payments" on public.gcash_payments for update to authenticated
+  using (public.staff_can('payments')) with check (public.staff_can('payments'));
+drop policy if exists "Owner can view screenshots" on storage.objects;
+drop policy if exists "Team can view screenshots" on storage.objects;
+create policy "Team can view screenshots" on storage.objects for select to authenticated
+  using (bucket_id = 'gcash-proofs' and public.staff_can('payments'));
+
+-- Expenses: read for Accounting, Reports, Analytics; change only for Accounting
+drop policy if exists "Owner manages expenses" on public.expenses;
+drop policy if exists "Team can see expenses" on public.expenses;
+create policy "Team can see expenses" on public.expenses for select to authenticated
+  using (public.staff_can_any(array['accounting','reports','analytics']));
+drop policy if exists "Team adds expenses" on public.expenses;
+create policy "Team adds expenses" on public.expenses for insert to authenticated with check (public.staff_can('accounting'));
+drop policy if exists "Team changes expenses" on public.expenses;
+create policy "Team changes expenses" on public.expenses for update to authenticated
+  using (public.staff_can('accounting')) with check (public.staff_can('accounting'));
+drop policy if exists "Team removes expenses" on public.expenses;
+create policy "Team removes expenses" on public.expenses for delete to authenticated using (public.staff_can('accounting'));
+
+-- Feedback
+drop policy if exists "Owner can see feedback" on public.feedback;
+drop policy if exists "Team can see feedback" on public.feedback;
+create policy "Team can see feedback" on public.feedback for select to authenticated using (public.staff_can('feedback'));
+drop policy if exists "Owner can update feedback" on public.feedback;
+drop policy if exists "Team can update feedback" on public.feedback;
+create policy "Team can update feedback" on public.feedback for update to authenticated
+  using (public.staff_can('feedback')) with check (public.staff_can('feedback'));
+
+-- Stock
+drop policy if exists "Owner adds stock" on public.stock;
+drop policy if exists "Team adds stock" on public.stock;
+create policy "Team adds stock" on public.stock for insert to authenticated with check (public.staff_can('inventory'));
+drop policy if exists "Owner changes stock" on public.stock;
+drop policy if exists "Team changes stock" on public.stock;
+create policy "Team changes stock" on public.stock for update to authenticated
+  using (public.staff_can('inventory')) with check (public.staff_can('inventory'));
+drop policy if exists "Owner removes stock" on public.stock;
+drop policy if exists "Team removes stock" on public.stock;
+create policy "Team removes stock" on public.stock for delete to authenticated using (public.staff_can('inventory'));
+
+-- Store settings
+drop policy if exists "Owner changes settings" on public.settings;
+drop policy if exists "Team changes settings" on public.settings;
+create policy "Team changes settings" on public.settings for update to authenticated
+  using (public.staff_can('settings')) with check (public.staff_can('settings'));
+
+-- Activity log: anyone on the team writes their own entries; only Activity log access can read
+drop policy if exists "Owner reads the log" on public.activity_log;
+drop policy if exists "Team reads the log" on public.activity_log;
+create policy "Team reads the log" on public.activity_log for select to authenticated using (public.staff_can('activity'));
+drop policy if exists "Owner writes the log" on public.activity_log;
+drop policy if exists "Team writes the log" on public.activity_log;
+create policy "Team writes the log" on public.activity_log for insert to authenticated
+  with check (public.is_team() and actor = coalesce(auth.jwt() ->> 'email', ''));
+
+-- Log changes to the team
+create or replace function public.log_staff_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare who text := coalesce(auth.jwt() ->> 'email', 'system');
+begin
+  if tg_op = 'DELETE' then
+    insert into public.activity_log (actor, action, target, details) values (who, 'Team member removed', old.name, old.email);
+    return old;
+  end if;
+  insert into public.activity_log (actor, action, target, details)
+  values (who, case when tg_op = 'INSERT' then 'Team member added' else 'Team member updated' end, new.name,
+          new.email || ' · ' || case when new.active then 'active' else 'turned off' end || ' · ' || coalesce(array_to_string(new.sections, ', '), ''));
+  return new;
+end $$;
+drop trigger if exists staff_log on public.staff;
+create trigger staff_log after insert or update or delete on public.staff for each row execute function public.log_staff_change();

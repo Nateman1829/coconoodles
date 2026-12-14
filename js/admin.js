@@ -61,7 +61,8 @@
     analytics: { title: 'Analytics', sub: 'Trends, busy hours and best sellers' },
     reports: { title: 'Reports', sub: 'Filter by date and export' },
     activity: { title: 'Activity log', sub: 'Everything that happened, and who did it' },
-    settings: { title: 'Settings', sub: 'Hours, contact, GCash, delivery and pausing orders' }
+    settings: { title: 'Settings', sub: 'Hours, contact, GCash, delivery and pausing orders' },
+    team: { title: 'Team', sub: 'Staff logins and what each person can open' }
   };
   var S = {
     orders: [], expenses: [], products: [], categories: [],
@@ -78,8 +79,8 @@
 
   function load() {
     return CM.api.syncDraft().then(function (st) { S.menuLive = st.live; return CM.api.menuChanges(); }).then(function (ch) { S.menuChanges = ch; }).then(function () { return Promise.all([
-      CM.api.listOrders(),
-      CM.api.listExpenses(),
+      canAny(ORDER_READERS) ? CM.api.listOrders() : Promise.resolve([]),
+      canAny(['accounting', 'reports', 'analytics']) ? CM.api.listExpenses() : Promise.resolve([]),
       CM.api.listProducts(),
       CM.api.listCategories()
     ]).then(function (r) {
@@ -87,7 +88,7 @@
       var pending = S.orders.filter(function (o) { return o.status === 'pending'; }).length;
       var badge = $('#pending-badge');
       badge.hidden = !pending; badge.textContent = pending;
-      var waits = [refreshPayments(), refreshFeedback()];
+      var waits = [can('payments') ? refreshPayments() : null, can('feedback') ? refreshFeedback() : null];
       if (CM.cloud.enabled() && CM.cloud.session()) waits.push(refreshStock(), CM.loadSettings().then(renderPauseChip));
       return Promise.all(waits);
     }); });
@@ -256,7 +257,7 @@
         set.disabled = true;
         CM.cloud.setPaymentStatus(id, st).then(function () {
           if (p) p.status = st;
-          CM.logActivity('GCash payment ' + st, p ? p.order_id : null, p ? 'Ref. ' + (p.reference || '–') + ' · ' + peso(p.amount || 0) : null);
+          CM.logActivity('GCash payment ' + st, p ? p.order_id : null, p ? 'Ref. ' + (p.reference_no || '–') + ' · ' + peso(p.amount || 0) : null);
           var local = p && S.orders.filter(function (o) { return o.id === p.order_id; })[0];
           return (local && st === 'verified' && local.payment.status !== 'paid') ? CM.api.setPaymentStatus(local.id, 'paid').then(load) : null;
         }).then(function () {
@@ -545,6 +546,11 @@
     $('[data-pay]', body).onclick = function () {
       CM.api.setPaymentStatus(o.id, o.payment.status === 'paid' ? 'unpaid' : 'paid').then(refreshAfterChange(o.id, 'Payment updated'));
     };
+    if (!canEditOrders()) {
+      ['[data-set]', '[data-cancel]', '[data-pay]'].forEach(function (sel) { var el = $(sel, body); if (el) el.remove(); });
+      var stf = $('#d-status', body); if (stf) stf.closest('.row').remove();
+      $('.d-actions', body).insertAdjacentHTML('afterbegin', '<p class="sub-note">You can view this order. Ask the owner for Orders access to change it.</p>');
+    }
     if ($('#drawer').hidden) openOverlay($('#drawer'));
   }
   function setStatus(id, status) {
@@ -1484,7 +1490,7 @@
   // ---------------- Activity log ----------------
   S.act = { list: null, filter: 'all', error: '' };
   var ACT_GROUPS = {
-    orders: /^Order/, payments: /payment|GCash/i, menu: /Stock|Menu|Product/i, money: /Expense/i, settings: /Settings|paused|resumed/i
+    orders: /^Order/, payments: /payment|GCash/i, menu: /Stock|Menu|Product/i, money: /Expense/i, settings: /Settings|paused|resumed/i, team: /^Team member/
   };
   function renderActivity() {
     var v = $('#view');
@@ -1496,12 +1502,18 @@
         .then(function () { if (S.view === 'activity') renderActivity(); });
       return;
     }
-    var tabs = [['all', 'All'], ['orders', 'Orders'], ['payments', 'Payments'], ['menu', 'Menu & stock'], ['money', 'Expenses'], ['settings', 'Settings']];
+    var tabs = [['all', 'All'], ['orders', 'Orders'], ['payments', 'Payments'], ['menu', 'Menu & stock'], ['money', 'Expenses'], ['settings', 'Settings']].concat(S.access && S.access.role === 'owner' ? [['team', 'Team']] : []);
     var list = S.act.list.filter(function (a) { return S.act.filter === 'all' || ACT_GROUPS[S.act.filter].test(a.action); });
     var byDay = {}, days = [];
     list.forEach(function (a) { var k = ymd(a.created_at); if (!byDay[k]) { byDay[k] = []; days.push(k); } byDay[k].push(a); });
     var me = ((CM.cloud.session() || {}).email || '').toLowerCase();
-    var who = function (a) { return a.actor === 'customer' ? 'Customer' : a.actor.toLowerCase() === me ? 'You' : a.actor.split('@')[0]; };
+    if (!S.team.list && S.access && S.access.role === 'owner') { loadTeam().then(function () { if (S.view === 'activity') renderActivity(); }); }
+    var who = function (a) {
+      if (a.actor === 'customer') return 'Customer';
+      if (a.actor.toLowerCase() === me) return 'You';
+      if (a.actor.toLowerCase() === CM.config.ownerEmail) return 'Owner';
+      return teamName(a.actor) || a.actor.split('@')[0];
+    };
     v.innerHTML = (S.act.error ? '<p class="form-error">' + esc(S.act.error) + '</p>' : '') +
       '<div class="panel toolbar-panel"><div class="seg" role="group" aria-label="Filter activity">' + tabs.map(function (t) {
         return '<button type="button" class="' + (S.act.filter === t[0] ? 'on' : '') + '" data-act="' + t[0] + '">' + t[1] + '</button>';
@@ -1550,6 +1562,156 @@
     setTimeout(function () { window.print(); }, 50);
   }
 
+  // ---------------- Team & access ----------------
+  var SECTIONS = [
+    ['dashboard', 'Dashboard', 'Sales summary and recent orders'],
+    ['orders', 'Orders', 'See orders and change their status'],
+    ['payments', 'GCash payments', 'Check references and mark payments verified'],
+    ['customers', 'Customers', 'Customer list with phone numbers'],
+    ['feedback', 'Feedback', 'Read ratings and ideas'],
+    ['products', 'Products', 'Edit the menu (publishing still needs your GitHub token)'],
+    ['inventory', 'Inventory', 'Update stock counts'],
+    ['accounting', 'Accounting', 'Sales, expenses and profit; add expenses'],
+    ['analytics', 'Analytics', 'Trends, busy hours and best sellers'],
+    ['reports', 'Reports', 'Reports and CSV exports'],
+    ['activity', 'Activity log', 'See who did what'],
+    ['settings', 'Settings', 'Store hours, GCash, delivery, pause orders']
+  ];
+  var PRESETS = {
+    cashier: { label: 'Cashier', sections: ['dashboard', 'orders', 'payments', 'customers'] },
+    kitchen: { label: 'Kitchen / preparer', sections: ['orders', 'inventory'] },
+    manager: { label: 'Manager', sections: ['dashboard', 'orders', 'payments', 'customers', 'feedback', 'products', 'inventory', 'accounting', 'analytics', 'reports'] }
+  };
+  var ORDER_READERS = ['dashboard', 'orders', 'payments', 'customers', 'accounting', 'analytics', 'reports'];
+  function can(v) {
+    var a = S.access;
+    if (!a) return false;
+    if (a.role === 'owner') return true;
+    if (v === 'team') return false;
+    return (a.sections || []).indexOf(v) >= 0;
+  }
+  function canAny(list) { return list.some(can); }
+  function canEditOrders() { return canAny(['orders', 'payments']); }
+  function presetOf(sections) {
+    var key = sections.slice().sort().join(',');
+    return Object.keys(PRESETS).filter(function (k) { return PRESETS[k].sections.slice().sort().join(',') === key; })[0] || 'custom';
+  }
+  function applyAccess() {
+    $$('[data-nav]').forEach(function (a) { a.hidden = !can(a.dataset.nav); });
+    var a = S.access || {};
+    $('#admin-chip').textContent = a.role === 'owner' ? (a.email || (session() || {}).user || 'Owner') : (a.name + ' · Staff');
+    $('#admin-chip').title = a.role === 'owner' ? 'Owner: full access' : 'Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
+    $('#alert-toggle').hidden = !canAny(ORDER_READERS);
+  }
+  function noAccessView() {
+    $('#view-title').textContent = 'No sections yet';
+    $('#view-sub').textContent = '';
+    $('#view').innerHTML = '<div class="panel"><div class="panel-head"><div><h2>You don’t have access to any section yet</h2><p>Ask the owner to give you access under Team.</p></div></div></div>';
+  }
+
+  S.team = { list: null, error: '' };
+  function teamName(email) {
+    var m = (S.team.list || []).filter(function (x) { return x.email === String(email).toLowerCase(); })[0];
+    return m ? m.name : null;
+  }
+  function loadTeam() {
+    if (!(S.access && S.access.role === 'owner') || !CM.cloud.enabled()) return Promise.resolve();
+    return CM.cloud.listStaff().then(function (l) { S.team.list = l || []; S.team.error = ''; })
+      .catch(function (e) { S.team.list = []; S.team.error = 'Could not load your team (' + (e.message || 'error') + '). Did you run the latest database setup SQL?'; });
+  }
+  function renderTeam() {
+    var v = $('#view');
+    if (!CM.cloud.enabled()) { v.innerHTML = needsDb('Team'); return; }
+    if (!S.team.list) { v.innerHTML = '<div class="panel"><p class="empty">Loading your team…</p></div>'; loadTeam().then(function () { if (S.view === 'team') renderTeam(); }); return; }
+    var list = S.team.list;
+    var adminUrl = new URL('admin.html', location.href).toString();
+    v.innerHTML = (S.team.error ? '<p class="form-error">' + esc(S.team.error) + '</p>' : '') +
+      '<div class="panel"><div class="panel-head"><div><h2>Your team</h2><p>Each person signs in with their own email and only sees the sections you tick. You (the owner) always have full access.</p></div>' +
+      '<button type="button" class="btn" data-team-add>Add team member</button></div>' +
+      (list.length ? '<div class="team-list">' + list.map(function (m) {
+        var p = presetOf(m.sections || []);
+        return '<article class="team-card' + (m.active ? '' : ' off') + '" data-member="' + esc(m.email) + '">' +
+          '<div class="team-top"><span class="team-avatar" aria-hidden="true">' + esc(m.name.charAt(0).toUpperCase()) + '</span><div><b>' + esc(m.name) + '</b><span class="sub">' + esc(m.email) + '</span></div>' +
+          '<span class="stock-pill ' + (m.active ? 's-ok' : 's-untracked') + '">' + (m.active ? 'Active' : 'Turned off') + '</span></div>' +
+          '<p class="team-role">' + esc(p === 'custom' ? 'Custom access' : PRESETS[p].label) + '</p>' +
+          '<div class="team-chips">' + SECTIONS.filter(function (s) { return (m.sections || []).indexOf(s[0]) >= 0; }).map(function (s) { return '<span>' + esc(s[1]) + '</span>'; }).join('') + '</div>' +
+          '<div class="team-actions"><button type="button" class="btn btn-outline btn-small" data-team-edit>Edit access</button>' +
+          '<button type="button" class="btn btn-outline btn-small" data-team-toggle>' + (m.active ? 'Turn off' : 'Turn on') + '</button>' +
+          '<button type="button" class="btn btn-danger btn-small" data-team-del>Remove</button></div></article>';
+      }).join('') + '</div>' : '<p class="empty">No team members yet. Add a cashier, a kitchen helper or a manager and choose what they can open.</p>') + '</div>' +
+      '<div class="panel"><div class="panel-head"><div><h2>How to give someone a login</h2><p>Supabase handles passwords, so this takes two steps.</p></div></div>' +
+      '<ol class="team-steps"><li><b>Add them here</b> with their email and the sections they need.</li>' +
+      '<li>In <b>Supabase → Authentication → Users</b>, click <b>Add user → Create new user</b>. Enter the same email and a password, and tick <b>Auto Confirm User</b>.</li>' +
+      '<li>Give them the password and this link: <a href="' + esc(adminUrl) + '">' + esc(adminUrl.replace(/^https?:\/\//, '')) + '</a></li></ol>' +
+      '<p class="sub-note">To stop someone’s access right away, click <b>Turn off</b>. They lose access the next time the page loads or changes anything.</p></div>';
+    v.onclick = function (e) {
+      if (e.target.closest('[data-team-add]')) { memberForm(null); return; }
+      var card = e.target.closest('[data-member]'); if (!card) return;
+      var m = list.filter(function (x) { return x.email === card.dataset.member; })[0];
+      if (e.target.closest('[data-team-edit]')) memberForm(m);
+      else if (e.target.closest('[data-team-toggle]')) {
+        var turnOff = m.active;
+        (turnOff ? confirmBox('Turn off <b>' + esc(m.name) + '</b>’s access? They won’t be able to see anything until you turn it back on.', 'Turn off', true) : Promise.resolve(true)).then(function (ok) {
+          if (!ok) return;
+          CM.cloud.saveStaff({ email: m.email, name: m.name, sections: m.sections, active: !m.active, updated_at: new Date().toISOString() })
+            .then(function () { m.active = !m.active; renderTeam(); toast(m.name + (m.active ? ' can sign in again' : ' is turned off')); })
+            .catch(function (err) { toast('Could not save: ' + (err.message || 'try again')); });
+        });
+      } else if (e.target.closest('[data-team-del]')) {
+        confirmBox('Remove <b>' + esc(m.name) + '</b> (' + esc(m.email) + ') from your team? Also delete their login in Supabase → Authentication → Users.', 'Remove', true).then(function (ok) {
+          if (!ok) return;
+          CM.cloud.deleteStaff(m.email).then(function () { S.team.list = list.filter(function (x) { return x !== m; }); renderTeam(); toast(m.name + ' removed'); })
+            .catch(function (err) { toast('Could not remove: ' + (err.message || 'try again')); });
+        });
+      }
+    };
+  }
+  function memberForm(m) {
+    var editing = !!m;
+    m = m || { email: '', name: '', sections: PRESETS.cashier.sections.slice(), active: true };
+    var preset = presetOf(m.sections);
+    modal(editing ? 'Edit ' + m.name + '’s access' : 'Add team member',
+      '<form id="mem-form" novalidate><div class="field-grid">' +
+      '<div class="field"><label for="m-name">Name</label><input id="m-name" maxlength="60" value="' + esc(m.name) + '" placeholder="e.g. Bea"></div>' +
+      '<div class="field"><label for="m-email">Email they sign in with</label><input id="m-email" type="email" maxlength="120" value="' + esc(m.email) + '"' + (editing ? ' disabled' : '') + ' placeholder="name@gmail.com"></div></div>' +
+      '<div class="field"><label for="m-preset">Role</label><select id="m-preset">' + Object.keys(PRESETS).map(function (k) {
+        return '<option value="' + k + '"' + (k === preset ? ' selected' : '') + '>' + esc(PRESETS[k].label) + '</option>';
+      }).join('') + '<option value="custom"' + (preset === 'custom' ? ' selected' : '') + '>Custom</option></select></div>' +
+      '<fieldset class="sec-grid"><legend>What they can open</legend>' + SECTIONS.map(function (s) {
+        return '<label class="sec-opt"><input type="checkbox" value="' + s[0] + '"' + (m.sections.indexOf(s[0]) >= 0 ? ' checked' : '') + '><span><b>' + esc(s[1]) + '</b><small>' + esc(s[2]) + '</small></span></label>';
+      }).join('') + '</fieldset>' +
+      '<p class="sub-note">Only you can open <b>Team</b>.</p>' +
+      '<p class="form-error" id="m-err" hidden></p><div class="modal-actions"><button type="button" class="btn btn-outline" data-close>Cancel</button><button type="submit" class="btn">' + (editing ? 'Save access' : 'Add to team') + '</button></div></form>',
+      function (body) {
+        var boxes = function () { return $$('.sec-opt input', body); };
+        $('#m-preset', body).onchange = function () {
+          var p = PRESETS[this.value]; if (!p) return;
+          boxes().forEach(function (b) { b.checked = p.sections.indexOf(b.value) >= 0; });
+        };
+        $('.sec-grid', body).onchange = function () {
+          $('#m-preset', body).value = presetOf(boxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; }));
+        };
+        $('#mem-form', body).onsubmit = function (e) {
+          e.preventDefault();
+          var name = $('#m-name', body).value.trim(), email = $('#m-email', body).value.trim().toLowerCase(), err = $('#m-err', body);
+          var secs = boxes().filter(function (b) { return b.checked; }).map(function (b) { return b.value; });
+          var problem = !name ? 'Enter their name.'
+            : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? 'Enter a valid email address.'
+            : email === CM.config.ownerEmail ? 'That’s your owner email. You already have full access.'
+            : !editing && (S.team.list || []).some(function (x) { return x.email === email; }) ? 'This email is already on your team.'
+            : !secs.length ? 'Tick at least one section.' : '';
+          if (problem) { err.textContent = problem; err.hidden = false; return; }
+          var btn = $('#mem-form button[type=submit]', body); btn.disabled = true; btn.textContent = 'Saving…';
+          var row = { email: email, name: name, sections: secs, active: editing ? m.active : true, updated_at: new Date().toISOString() };
+          CM.cloud.saveStaff(row).then(function () {
+            S.team.list = (S.team.list || []).filter(function (x) { return x.email !== email; }).concat([Object.assign({ created_at: new Date().toISOString() }, m.email === email ? m : {}, row)]);
+            closeOverlay($('#modal')); renderTeam();
+            toast(editing ? 'Access updated for ' + name : name + ' added. Now create their login in Supabase.');
+          }).catch(function (e2) { btn.disabled = false; btn.textContent = editing ? 'Save access' : 'Add to team'; err.textContent = 'Could not save: ' + (e2.message || 'try again'); err.hidden = false; });
+        };
+      });
+  }
+
   // ---------------- Router ----------------
   function renderView() {
     var v = VIEWS[S.view] ? S.view : 'dashboard';
@@ -1558,7 +1720,7 @@
     $$('[data-nav]').forEach(function (a) { a.classList.toggle('on', a.dataset.nav === v); if (a.dataset.nav === v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#view').onclick = null; $('#view').onchange = null;
     ({ dashboard: renderDashboard, orders: renderOrders, payments: renderPayments, customers: renderCustomers, feedback: renderFeedback, products: renderProducts, inventory: renderInventory,
-      accounting: renderAccounting, analytics: renderAnalytics, reports: renderReports, activity: renderActivity, settings: renderSettings })[v]();
+      accounting: renderAccounting, analytics: renderAnalytics, reports: renderReports, activity: renderActivity, settings: renderSettings, team: renderTeam })[v]();
 
     setTitleCount();
   }
@@ -1566,7 +1728,16 @@
     $$('.overlay').forEach(function (ov) { if (!ov.hidden) { ov.classList.remove('open'); ov.hidden = true; } });
     document.body.classList.remove('locked');
     var h = (location.hash || '').replace('#', '');
-    S.view = VIEWS[h] ? h : 'dashboard';
+    var want = VIEWS[h] ? h : 'dashboard';
+    if (!can(want)) {
+      var first = Object.keys(VIEWS).filter(can)[0];
+      if (h && VIEWS[h]) toast('You don’t have access to ' + VIEWS[h].title + '.');
+      if (!first) { noAccessView(); return; }
+      want = first;
+      history.replaceState(null, '', '#' + first);
+    }
+    S.view = want;
+    if (S.view === 'team') S.team.list = null;
     if (S.view === 'activity') S.act.list = null;     // always show the latest activity
     if (S.view === 'settings') { S.set.row = null; S.set.error = ''; }
     renderView();
@@ -1588,10 +1759,22 @@
   // ---------------- Start ----------------
   function startApp() {
     $('#login-screen').hidden = true;
-    $('#app').hidden = false;
-    $('#admin-chip').textContent = (session() || {}).user || 'admin';
-    renderAlertToggle();
-    load().then(route).then(startLive);
+    var check = CLOUD_LOGIN ? CM.cloud.myAccess() : Promise.resolve({ role: 'owner', name: 'Owner', sections: null });
+    check.then(function (a) {
+      if (!a) {
+        CM.cloud.signOut(); setSession(null);
+        showLogin('This account doesn’t have access. Ask the owner to add you under Team, or to turn your access back on.');
+        return;
+      }
+      S.access = a;
+      $('#app').hidden = false;
+      applyAccess();
+      renderAlertToggle();
+      return load().then(route).then(function () { if (canAny(ORDER_READERS)) startLive(); });
+    }).catch(function (e) {
+      if (e && e.status === 401) { CM.cloud.signOut(); setSession(null); showLogin('Please sign in again.'); return; }
+      showLogin('Could not check your access (' + ((e && e.message) || 'network error') + '). Check your internet, or run the latest database setup SQL.');
+    });
   }
   // With Supabase connected, the owner signs in with their real email and password.
   // Without it, the old demo sign-in still works (not shown on screen).

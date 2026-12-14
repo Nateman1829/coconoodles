@@ -147,3 +147,12 @@ Run the latest `tools/supabase-setup.sql` in the Supabase SQL Editor first (it i
 - **Settings**: store hours, contact number, GCash number and name, delivery area and fee, and a switch that pauses online orders. The website picks up changes right away.
 - **Print slip**: in any order, click Print slip to get an 80 mm receipt for the kitchen or the rider.
 - **Activity log**: every order, status change, payment, stock, menu, expense and settings change, with who did it and when.
+
+## Team members and limited access
+
+Owner (natejoaquinaguisanda@gmail.com) has full access. In the admin, open **Team** to add staff:
+1. Add their name, email and the sections they can open (presets: Cashier, Kitchen / preparer, Manager, or Custom).
+2. In Supabase → Authentication → Users → Add user → Create new user, enter the same email and a password, and tick Auto Confirm User.
+3. Give them the password and the admin link.
+
+The database enforces the limits (row-level security), so staff can't reach other sections even with technical tricks. Only the owner can open Team. "Turn off" blocks someone right away. Team changes are recorded in the Activity log.

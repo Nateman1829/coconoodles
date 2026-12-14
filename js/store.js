@@ -32,6 +32,7 @@
   var CONFIG = {
     shopName: 'Coco Mogu and Fried Noodles',
     orderEmail: 'natejoaquinaguisanda@gmail.com',
+    ownerEmail: 'natejoaquinaguisanda@gmail.com',
     web3formsKey: '9dc47679-23e3-4d6e-a96d-d63c253fdbb9',
     web3formsUrl: 'https://api.web3forms.com/submit',
     phone: '0994 040 1443',
@@ -410,6 +411,8 @@
       var sortByDate = function (l) { l.sort(function (a, b) { return b.date < a.date ? -1 : b.date > a.date ? 1 : 0; }); return l; };
       var local = read(KEYS.expenses, []);
       if (!cloudReady()) return later(sortByDate(local));
+      // Only the owner's browser moves old local expenses into the database
+      if (!cloud.isOwner()) local = [];
       // Move expenses saved only in this browser into the database (once), then read them all from there
       var moveLocal = local.reduce(function (p, e) {
         return p.then(function () {
@@ -419,7 +422,7 @@
         });
       }, Promise.resolve());
       return moveLocal.catch(function () {}).then(function () { return cloud.listExpenses(); })
-        .then(function (rows) { return sortByDate(rows.map(expenseFromRow).concat(read(KEYS.expenses, []))); })
+        .then(function (rows) { return sortByDate(rows.map(expenseFromRow).concat(cloud.isOwner() ? read(KEYS.expenses, []) : [])); })
         .catch(function () { return sortByDate(read(KEYS.expenses, [])); });
     },
     addExpense: function (exp) {
@@ -894,6 +897,22 @@
         return res.text().then(function (t) { return t && t !== 'null' ? JSON.parse(t) : null; });
       });
     },
+    isOwner: function () { return ((cloud.session() || {}).email || '').toLowerCase() === CONFIG.ownerEmail; },
+    // What the signed-in person may open: owner = everything; staff = the sections the owner gave them
+    myAccess: function () {
+      var email = ((cloud.session() || {}).email || '').toLowerCase();
+      if (!email) return Promise.resolve(null);
+      if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: 'Owner', email: email, sections: null });
+      return cloud.ownerFetch('staff?select=*&email=eq.' + encodeURIComponent(email)).then(function (rows) {
+        var r = rows && rows[0];
+        return r && r.active ? { role: 'staff', name: r.name, email: email, sections: r.sections || [] } : null;
+      });
+    },
+    listStaff: function () { return cloud.ownerFetch('staff?select=*&order=created_at.asc'); },
+    saveStaff: function (row) {
+      return cloud.ownerFetch('staff?on_conflict=email', { method: 'POST', body: row, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+    },
+    deleteStaff: function (email) { return cloud.ownerFetch('staff?email=eq.' + encodeURIComponent(email), { method: 'DELETE', headers: { Prefer: 'return=minimal' } }); },
     listActivity: function (limit) { return cloud.ownerFetch('activity_log?select=*&order=created_at.desc&limit=' + (limit || 300)); },
     getOrder: function (id) {
       return cloud.ownerFetch('orders?select=*&id=eq.' + encodeURIComponent(id)).then(function (rows) {

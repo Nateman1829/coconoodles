@@ -1599,8 +1599,8 @@
   function applyAccess() {
     $$('[data-nav]').forEach(function (a) { a.hidden = !can(a.dataset.nav); });
     var a = S.access || {};
-    $('#admin-chip').textContent = a.role === 'owner' ? (a.name && a.name !== 'Owner' ? a.name + ' · Owner' : (a.email || (session() || {}).user || 'Owner')) : (a.name + ' · Staff');
-    $('#admin-chip').title = a.role === 'owner' ? (a.email || '') + ' · full access' : 'Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
+    $('#admin-chip').textContent = a.role === 'owner' ? (a.name && a.name !== 'Owner' ? a.name : 'Owner') : a.name;
+    $('#admin-chip').title = a.role === 'owner' ? (a.email || '') + ' · Owner, full access' : (a.email || '') + ' · Staff: ' + (a.sections || []).map(function (s) { return (VIEWS[s] || {}).title || s; }).join(', ');
     $('#alert-toggle').hidden = !canAny(ORDER_READERS);
   }
   function noAccessView() {

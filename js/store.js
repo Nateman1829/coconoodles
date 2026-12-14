@@ -913,9 +913,23 @@
     },
     isOwner: function () { return ((cloud.session() || {}).email || '').toLowerCase() === CONFIG.ownerEmail; },
     // What the signed-in person may open: owner = everything; staff = the sections the owner gave them
+    // Fetch the latest display name from Supabase (it may have changed since sign-in)
+    refreshMe: function () {
+      return cloud.token().then(function (t) {
+        return fetch(cloud.base() + '/auth/v1/user', { headers: cloud.headers(t), cache: 'no-store' });
+      }).then(function (res) { if (!res.ok) return cloud.fail(res); return res.json(); }).then(function (u) {
+        var meta = (u && u.user_metadata) || {};
+        var s = cloud.session();
+        if (s) { s.name = meta.display_name || meta.full_name || meta.name || ''; write(KEYS.cloudSession, s); }
+        return s;
+      }).catch(function (e) { if (e && e.status === 401) throw e; return cloud.session(); });
+    },
     myAccess: function () {
       var email = ((cloud.session() || {}).email || '').toLowerCase();
       if (!email) return Promise.resolve(null);
+      return cloud.refreshMe().then(function () { return cloud.accessFor(email); });
+    },
+    accessFor: function (email) {
       if (email === CONFIG.ownerEmail) return Promise.resolve({ role: 'owner', name: (cloud.session() || {}).name || 'Owner', email: email, sections: null });
       return cloud.ownerFetch('staff?select=*&email=eq.' + encodeURIComponent(email)).then(function (rows) {
         var r = rows && rows[0];

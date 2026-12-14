@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14T23:24:37.122Z",
+  "updatedAt": "2026-12-14T23:25:06.711Z",
   "categories": [
     "Coco Mogu",
     "Fried Noodles",
@@ -25,7 +25,7 @@
       "price": 50,
       "description": "With real fresh lychee fruit.",
       "image": "images/menu/coco-lychee.jpg",
-      "available": false,
+      "available": true,
       "optionPreset": "drink",
       "sort": 2
     },

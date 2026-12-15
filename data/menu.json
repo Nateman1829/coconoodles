@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-15T02:04:43.483Z",
+  "updatedAt": "2026-12-15T02:05:01.697Z",
   "categories": [
     "Coco Mogu",
     "Fried Noodles",
@@ -14,7 +14,7 @@
       "price": 50,
       "description": "Cool cucumber with a squeeze of lemon.",
       "image": "images/menu/coco-cucumber-lemon.jpg",
-      "available": false,
+      "available": true,
       "optionPreset": "drink",
       "sort": 1
     },
